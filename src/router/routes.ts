@@ -60,7 +60,7 @@ export function buildRoutes(site: Site): RouteRecordRaw[] {
     ];
   }
   return [
-    { path: "/", name: "landing", component: Landing, meta: { title: "Course LangChain" } },
+    { path: "/", name: "landing", component: Landing, meta: { title: "政大小幫手" } },
     { path: "/schedule", name: "schedule", component: ScheduleApp, meta: { title: SCHEDULE_TITLE } },
     { path: "/assistant", name: "assistant", component: AssistantApp, meta: { title: ASSISTANT_TITLE } },
     notFound,

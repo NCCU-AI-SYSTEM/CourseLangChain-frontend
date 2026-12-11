@@ -1,6 +1,6 @@
 <template>
   <div class="h-full flex flex-col">
-    <NavBar title="Course LangChain" :show-new-chat="false" />
+    <NavBar title="政大小幫手" :show-new-chat="false" />
     <main id="main" class="grow flex items-center justify-center p-6">
       <div class="flex flex-col items-center gap-4 text-center max-w-reading">
         <span class="ui-icon-chip not-found-icon" aria-hidden="true">
