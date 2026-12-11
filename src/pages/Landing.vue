@@ -1,6 +1,6 @@
 <template>
   <div class="h-full flex flex-col overflow-auto">
-    <NavBar title="Course LangChain" :show-new-chat="false" />
+    <NavBar title="政大小幫手" :show-new-chat="false" />
 
     <main id="main" class="flex-1">
       <!-- 主視覺:接在導覽列下面的淺藍漸層,入口卡片往上疊在它的下緣 -->
@@ -58,7 +58,7 @@
 
     <footer class="site-footer">
       <div class="max-w-container mx-auto px-4 py-6 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
-        <span class="footer-brand">Course LangChain</span>
+        <span class="footer-brand">政大小幫手</span>
         <span class="text-sm text-gray-600">課程與校園資訊僅供參考，請以學校公告為準。</span>
       </div>
     </footer>
