@@ -12,7 +12,7 @@ export const CONNECT_TEXT = {
   received: "後端已收到請求，開始處理",
 } as const;
 
-export type ProgressStage = "connecting" | "received" | "warming" | "thinking" | "note" | "tool" | "tool_done";
+export type ProgressStage = "connecting" | "queued" | "received" | "warming" | "thinking" | "note" | "tool" | "tool_done";
 
 const STAGES: ReadonlySet<string> = new Set(["warming", "thinking", "note", "tool", "tool_done"]);
 
@@ -73,6 +73,36 @@ export function parseSearch(p: any): SearchTrace | null {
 
 export const formatCount = (n: number): string => n.toLocaleString("en-US");
 
+// --- 排隊 --------------------------------------------------------------------
+/** 排過隊、輪到自己時的那一句 */
+export const QUEUE_STARTED_TEXT = "輪到你了，開始處理";
+
+export interface QueueInfo {
+  /** 前面還有幾人(正在回答的加上排在前面的) */
+  ahead: number;
+  /** 約幾秒輪到;後端還沒有最近的耗時可算時是 null */
+  etaSec: number | null;
+  /** 排到了,接下來是平常的進度 */
+  started: boolean;
+}
+
+/** queue 事件 → QueueInfo;格式不對回 null */
+export function parseQueue(p: any): QueueInfo | null {
+  const ahead = count(p?.ahead);
+  if (ahead === null) return null;
+  const eta = count(p?.eta_sec);
+  return { ahead, etaSec: eta ? eta : null, started: p?.started === true };
+}
+
+/** 前面還有 2 人，約 45 秒;秒數從收到事件起倒數,10 秒以上取 5 的倍數,倒數完改說快輪到了 */
+export function queueText(ahead: number, etaSec: number | null, idleMs = 0): string {
+  const head = `前面還有 ${formatCount(ahead)} 人`;
+  if (!etaSec) return `${head}，請稍候…`;
+  const left = etaSec - Math.floor(idleMs / 1000);
+  if (left <= 0) return `${head}，快輪到你了…`;
+  return `${head}，約 ${left < 10 ? left : Math.ceil(left / 5) * 5} 秒`;
+}
+
 /** 共 2,813 門 → 星期三 412 門 → 英文授課 37 門 */
 export function funnelText(trace: SearchTrace): string {
   return trace.funnel
@@ -100,6 +130,8 @@ export const ROTATE_MS = 4000;
 /** 依目前階段挑句子:只說真的在進行的事(課程工具執行中才說在翻課程資料) */
 const WAITING: Record<ProgressStage, string[]> = {
   connecting: ["伺服器還在回應，請稍候…", "連線比平常慢一點，再等一下…"],
+  // 排隊中由 waitingFor 用 queueText 顯示人數與秒數,這裡只是備用
+  queued: ["正在排隊，請稍候…"],
   received: ["正在準備回答…", "還在準備，請稍候…"],
   // 倒數完不知道是還在載入還是已經在想,兩個都說
   warming: ["模型載入或思考中，請稍候…"],
@@ -161,6 +193,8 @@ export interface WaitingInput {
   idleMs: number;
   etaSec: number | null;
   courseTool: boolean;
+  /** 排隊中:前面還有幾人;沒在排隊是 null */
+  queueAhead?: number | null;
 }
 
 /**
@@ -168,6 +202,8 @@ export interface WaitingInput {
  * 舊後端與政大 AI 助手的後端(step/status)不輪播,它們的清單自己會動,蓋掉會誤導。
  */
 export function waitingFor(w: WaitingInput): string {
+  // 排隊中一律顯示人數與倒數,不等 IDLE_AFTER_MS
+  if (w.stage === "queued" && w.queueAhead != null) return queueText(w.queueAhead, w.etaSec, w.idleMs);
   if (w.hasProgress) return waitingText(w.stage, w.idleMs, w.etaSec, w.courseTool);
   if (!w.gotMessage && w.stage === "connecting") return waitingText("connecting", w.idleMs);
   return "";

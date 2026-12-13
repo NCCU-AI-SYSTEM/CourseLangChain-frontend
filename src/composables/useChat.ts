@@ -5,8 +5,11 @@ import {
   createTimer,
   displayText,
   parseProgress,
+  parseQueue,
   parseSearch,
   pickPhase,
+  QUEUE_STARTED_TEXT,
+  queueText,
   waitingFor,
   type ProgressStage,
   type ThoughtLine,
@@ -82,6 +85,8 @@ export function useChat(options: UseChatOptions) {
   const stage = ref<ProgressStage>("connecting");
   let etaSec: number | null = null;
   let courseTool = false;
+  // 排隊中:前面還有幾人(後端 queue 事件);沒在排隊是 null。輪到時清掉
+  const queueAhead = ref<number | null>(null);
   // 上一則訊息的時間(任何 type 都算;keepalive 不算,它不進 onmessage);太久沒有新訊息時 phase 改成輪播等待語
   const lastEventAt = ref(Date.now());
   // 收過 progress 就不再用舊的 status 句(同一個工具兩邊都會送,疊在一起是重複的)
@@ -187,7 +192,10 @@ export function useChat(options: UseChatOptions) {
       lastNote: last && last.type === "note" ? last.text : null,
       statusText: statusText.value,
       lastThought: lastThoughtText.value,
-      waiting: waitingFor({ hasProgress: hasProgress.value, gotMessage: gotMessage.value, stage: stage.value, idleMs, etaSec, courseTool }),
+      waiting: waitingFor({
+        hasProgress: hasProgress.value, gotMessage: gotMessage.value, stage: stage.value, idleMs, etaSec, courseTool,
+        queueAhead: queueAhead.value,
+      }),
     });
   });
 
@@ -264,6 +272,21 @@ export function useChat(options: UseChatOptions) {
           courseTool = p.course;
           pushThought(p.stage, p.text);
           pushNote(displayText(p.stage, p.text));
+        }
+      } else if (payload.type === "queue") {
+        // Brain 名額滿了在排隊:狀態列倒數;人數變了才記進思考記錄,每 15 秒的重送只更新秒數
+        const q = parseQueue(payload);
+        if (q?.started) {
+          if (queueAhead.value !== null) {
+            queueAhead.value = null;
+            etaSec = null;
+            pushThought("received", QUEUE_STARTED_TEXT);
+          }
+        } else if (q) {
+          etaSec = q.etaSec;
+          if (queueAhead.value !== q.ahead) pushThought("queued", queueText(q.ahead, q.etaSec));
+          else stage.value = "queued";
+          queueAhead.value = q.ahead;
         }
       } else if (payload.type === "search") {
         const search = parseSearch(payload);
@@ -363,6 +386,7 @@ export function useChat(options: UseChatOptions) {
     statusText,
     statusLog,
     thoughts,
+    queueAhead,
     lastThoughtText,
     timeline,
     meta,
