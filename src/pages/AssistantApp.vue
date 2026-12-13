@@ -20,11 +20,10 @@
       -->
       <div v-if="history.length" ref="scrollBox"
         class="thread-scroll relative grow overflow-auto"
-        @scroll="onThreadScroll"
-        @wheel.passive="noteUserInput"
-        @touchmove.passive="noteUserInput"
-        @keydown="noteUserInput"
-        @pointerdown="holdPointer"
+        @scroll="follow.onScroll"
+        @wheel.passive="follow.noteUserInput"
+        @touchmove.passive="follow.noteUserInput"
+        @pointerdown="follow.holdPointer"
       >
         <div class="thread">
           <AssistantChat
@@ -136,7 +135,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, ref } from "vue";
+import { computed, onActivated, ref } from "vue";
 import { Icon } from "@iconify/vue";
 import NavBar from "../components/NavBar.vue";
 import SiteLink from "../components/SiteLink.vue";
@@ -148,75 +147,12 @@ import { useAssistantPrefs } from "../composables/useAssistantPrefs";
 import { useConfirm } from "../composables/useConfirm";
 import { useAssistantAvailability } from "../composables/useAssistantAvailability";
 import { questionToSend } from "../utils/questionToSend";
+import { useFollowBottom } from "../composables/useFollowBottom";
 
 const scrollBox = ref<HTMLDivElement | null>(null);
 
-// 要不要跟著回答往下捲,看的是使用者有沒有往上滑,不是「離底部多遠」:新內容一次長很多時,
-// 用距離判斷會以為使用者走開了而不再跟。畫面自己也會往上移(答案開始出字時進度清單收合,內容變短),
-// 所以只有使用者正在操作捲動時的上移才算數。
-let followBottom = true;
-let lastTop = 0;
-let lastInput = -Infinity;
-let pointerHeld = false; // 拖著捲軸的期間
-// 滾輪放開後瀏覽器的平滑捲動還會持續一小段,這段時間內的捲動仍算使用者的
-const INPUT_WINDOW_MS = 600;
-
-const noteUserInput = () => {
-  lastInput = performance.now();
-};
-
-const holdPointer = () => {
-  pointerHeld = true;
-  noteUserInput();
-  const release = () => {
-    pointerHeld = false;
-    noteUserInput();
-    window.removeEventListener("pointerup", release);
-    window.removeEventListener("pointercancel", release);
-  };
-  window.addEventListener("pointerup", release);
-  window.addEventListener("pointercancel", release);
-};
-
-const onThreadScroll = () => {
-  const el = scrollBox.value;
-  if (!el) return;
-  const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-  const byUser = pointerHeld || performance.now() - lastInput < INPUT_WINDOW_MS;
-  // 使用者往上滑就停止跟隨,滑回底部附近就恢復
-  if (byUser && el.scrollTop < lastTop && fromBottom > 1) followBottom = false;
-  else if (fromBottom < 24) followBottom = true;
-  lastTop = el.scrollTop;
-};
-
-// 只捲訊息區本身。scrollIntoView 會連外層一起捲,外層是 overflow: hidden,使用者捲不回來。
-const scrollToBottom = () => {
-  const el = scrollBox.value;
-  if (el) el.scrollTop = el.scrollHeight;
-};
-
-const startAutoScroll = () => {
-  clearInterval(timer.value);
-  timer.value = setInterval(() => {
-    if (followBottom) scrollToBottom();
-  }, 300);
-};
-
-/** 這一輪結束:停掉定時捲動,最後再捲一次,讓答案下方才出現的按鈕看得到。 */
-const stopAutoScroll = () => {
-  clearInterval(timer.value);
-  nextTick(() => {
-    if (followBottom) scrollToBottom();
-  });
-};
-
-// 切到另一頁再回來(KeepAlive),瀏覽器會把捲動位置歸零:正在跟隨就回到底部,否則回到原本看的地方
-onActivated(() => {
-  const el = scrollBox.value;
-  if (!el) return;
-  if (followBottom) scrollToBottom();
-  else el.scrollTop = lastTop;
-});
+// 回答進行中跟著往下捲;使用者往上滑就停,滑回底部才恢復(規則見 useFollowBottom)
+const follow = useFollowBottom(scrollBox);
 
 const chatting = ref(false);
 const input = ref("");
@@ -232,7 +168,6 @@ const fillSample = (event: KeyboardEvent) => {
 const sampleQuestion = "目前政治大學的校長是誰？";
 const examples = ["最近有什麼公告？", sampleQuestion, "怎麼申請休學？"];
 const history = ref<string[]>([]);
-const timer = ref(0);
 
 // 「查現場」開關(預設開、記在 localStorage)與網站標誌形狀(先用圓形,?logo=square 可切換)
 const { liveOn, logoShape } = useAssistantPrefs();
@@ -296,9 +231,7 @@ const startNewChat = async () => {
     if (!ok) return;
   }
   history.value = [];
-  followBottom = true;
-  lastTop = 0;
-  clearInterval(timer.value);
+  follow.reset();
   chatting.value = false;
   canStopIdx.value = null;
   resetSession();
@@ -311,9 +244,7 @@ const ask = (question: string): boolean => {
   if (q === null) return false;
   history.value.push(q);
   chatting.value = true;
-  followBottom = true; // 剛送出的問題一定要看得到
-  nextTick(scrollToBottom);
-  startAutoScroll();
+  follow.followNew();
   return true;
 };
 
@@ -331,12 +262,12 @@ const requeryLive = (question: string) => {
 };
 
 const finishChat = () => {
-  stopAutoScroll();
+  follow.stop();
   chatting.value = false;
 };
 
 const finishErrorChat = () => {
-  stopAutoScroll();
+  follow.stop();
   chatting.value = false;
 };
 </script>
