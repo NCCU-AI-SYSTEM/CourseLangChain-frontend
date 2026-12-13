@@ -44,7 +44,7 @@
       </div>
 
       <div class="bubble answer">
-        <span v-if="t.personal" class="badge badge-sm badge-warning mb-1">含個人資料（{{ (t.personal_flags ?? []).join("、") }}）</span>
+        <span v-if="t.personal" class="badge badge-sm badge-warning mb-1">含個人資料（{{ (t.personal_flags ?? []).map((f) => FLAG_LABEL[f] ?? f).join("、") }}）</span>
         <p v-if="t.error" class="text-error text-sm">錯誤碼：{{ t.error }}</p>
         <VueMarkdown v-if="t.answer" :source="t.answer" :options="markdownOptions" :plugins="markdownPlugins" class="answer-markdown" />
         <p v-else class="text-sm opacity-70">（沒有答案{{ t.completed === false ? "，使用者可能中途離開" : "" }}）</p>
@@ -73,6 +73,7 @@ const emit = defineEmits<{ (e: "back"): void; (e: "auth", message: string): void
 
 // 紀錄的內容來自訪客與模型,一律當不可信:不收原始 HTML、不載入圖片、連結只開 http(s)
 const markdownOptions = { html: false, linkify: false };
+const FLAG_LABEL: Record<string, string> = { transcript: "成績單", moodle: "Moodle", client: "前端標記" };
 const safeUrl = (u: string) => /^https?:\/\//i.test(u);
 const markdownPlugins = [
   (md: MarkdownIt) => {
