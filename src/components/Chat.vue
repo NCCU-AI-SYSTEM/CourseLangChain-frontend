@@ -33,7 +33,7 @@
         </p>
 
         <!-- 回答過程:連線、喚醒模型、思考、工具與結果、課程檢索每一關剩幾門(後端的 progress / search 事件) -->
-        <ThinkingLog :lines="thoughts" :running="!finished" :answering="output.length > 0" />
+        <ThinkingLog :lines="thoughts" :running="!finished" :answering="output.length > 0 || draft.length > 0" />
 
         <div class="answer-card" :class="{ 'is-error': outputError }">
           <div v-if="aborted" class="flex flex-wrap items-center gap-3">
@@ -44,15 +44,27 @@
             </button>
           </div>
           <!-- 還沒有字:用跟答案形狀一樣的骨架,比轉圈圈更不焦慮 -->
-          <div v-else-if="output.length === 0 && !errorMessage && !finished" class="flex flex-col gap-2" aria-hidden="true">
+          <div v-else-if="output.length === 0 && !draft.length && !errorMessage && !finished" class="flex flex-col gap-2" aria-hidden="true">
             <span class="ui-skeleton h-4 w-11/12"></span>
             <span class="ui-skeleton h-4 w-9/12"></span>
             <span class="ui-skeleton h-4 w-7/12"></span>
           </div>
           <VueMarkdown v-else-if="output.length" :source="output" :plugins="markdownPlugins" class="answer-markdown" />
-          <p v-else-if="!errorMessage && !candidates.length && !plans.length" class="text-gray-600">
+          <p v-else-if="!draft.length && !errorMessage && !candidates.length && !plans.length" class="text-gray-600">
             這一題沒有產生回答，可以換個問法再試一次。
           </p>
+          <!--
+            答案草稿(後端 answer_delta):還沒經過完整核對,淡色加標籤;最終答案到了整段取代它(answerDraft.ts)。
+            停止或斷線時草稿留著讓人看到停在哪裡,但標成沒有核對完。
+            放在 v-if 鏈外面,跟下面的 validation 說明同樣的理由(Chat.test.ts)。
+          -->
+          <div v-if="draft.length && !output.length" class="answer-draft" :aria-busy="!finished">
+            <p class="answer-draft-label" role="status">
+              <Icon icon="mingcute:loading-line" class="h-4 w-4" :class="{ 'animate-spin': !finished }" aria-hidden="true" />
+              <span>{{ finished ? "沒有核對完，內容僅供參考" : "核對課程資料中，內容可能會更正" }}</span>
+            </p>
+            <VueMarkdown :source="draft" :plugins="draftMarkdownPlugins" class="answer-markdown" />
+          </div>
           <!--
             後端核對課程資料後更正或換掉了答案(validation 事件):上面的文字已經是更正後的版本,這裡說一聲。
             必須放在上面那條 v-if / v-else-if 鏈的外面,插在中間會把「沒有產生回答」接到它後面(Chat.test.ts)。
@@ -112,6 +124,7 @@ import SchedulePlans from "./SchedulePlans.vue";
 import ThinkingLog from "./ThinkingLog.vue";
 import { ref } from "vue";
 import { useChat } from "../composables/useChat";
+import { DRAFT_DISABLED_RULES } from "../composables/answerDraft";
 import { shortRequestId } from "../utils/requestId";
 
 const props = defineProps<{
@@ -129,6 +142,8 @@ const emits = defineEmits<{
 // 使用者什麼都不用點,資料就送出去了。回答本來就用不到圖片,關掉沒有代價。
 // nginx 的 CSP(img-src)是第二道防線。
 const markdownPlugins = [(md: MarkdownIt) => md.disable("image")];
+// 草稿不渲染連結與圖片:還沒經過完整核對(後端閘門遇到連結也會停送,這是前端這一側)
+const draftMarkdownPlugins = [(md: MarkdownIt) => md.disable(DRAFT_DISABLED_RULES, true)];
 
 const {
   output,
@@ -140,6 +155,7 @@ const {
   errorDetail,
   requestId,
   validationNote,
+  draft,
   aborted,
   finished,
   startedAtText,
@@ -226,6 +242,16 @@ async function copyRequestId() {
 }
 .status-done {
   color: var(--color-success);
+}
+.answer-draft {
+  color: var(--color-gray-500, #6b7280);
+}
+.answer-draft-label {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.8125rem;
 }
 .answer-card {
   min-width: 0;

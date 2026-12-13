@@ -16,6 +16,7 @@ import {
   type ProgressStage,
   type ThoughtLine,
 } from "./answerProgress";
+import { applyDelta, applyRetract, applyText } from "./answerDraft";
 
 export interface UseChatOptions {
   input: string;
@@ -49,6 +50,8 @@ export function useChat(options: UseChatOptions) {
   const endpoint = options.endpoint ?? "/api/ask";
 
   const output = ref("");
+  // 答案草稿(選課助理 STREAM_ANSWER=on):生成中、還沒經過完整核對的文字,最終答案到了就被取代(answerDraft.ts)
+  const draft = ref("");
   const canStop = ref(false);
   const outputError = ref(false);
   // 後端側通道送來的候選課程,渲染成「加入課表」卡片(course_id 未經 LLM 轉述)
@@ -191,7 +194,7 @@ export function useChat(options: UseChatOptions) {
     // 現在時間用 startedAt + elapsedMs(每秒更新一次),輪播才會跟著重算
     const idleMs = Math.max(0, startedAt + elapsedMs.value - lastEventAt.value);
     return pickPhase({
-      answering: output.value.length > 0,
+      answering: output.value.length > 0 || draft.value.length > 0,
       runningGroup: last && last.type === "group" && last.phase === "start" ? `${VERB_LABEL[last.verb] ?? last.verb}：${last.title}` : null,
       lastNote: last && last.type === "note" ? last.text : null,
       statusText: statusText.value,
@@ -321,6 +324,18 @@ export function useChat(options: UseChatOptions) {
         // 選課助理後端核對課號與課程屬性後,更正或換掉了答案(送來的文字已經是更正後的版本)。
         // message 是後端寫好、可以直接顯示的一句話;不是字串就不顯示。
         if (typeof payload.message === "string") validationNote.value = payload.message;
+      } else if (payload.type === "answer_delta") {
+        const next = applyDelta({ output: output.value, draft: draft.value }, payload.text);
+        if (next.draft !== draft.value) {
+          // 開始出現答案字 = 首字;狀態句與等待提示退場(同一般文字)
+          timer.mark("firstTokenMs");
+          statusText.value = "";
+          slowNotice.value = "";
+          draft.value = next.draft;
+        }
+      } else if (payload.type === "answer_retract") {
+        if (draft.value) pushThought("note", "剛才的草稿還要再查資料，先收回");
+        draft.value = applyRetract({ output: output.value, draft: draft.value }).draft;
       } else if (payload.type === "slow") {
         slowNotice.value = payload.text ?? "";
       } else if (payload.type === "reset") {
@@ -335,6 +350,7 @@ export function useChat(options: UseChatOptions) {
     // 帶 error 的 payload 是後端的例外回報。刻意不併進 output。
     if (payload.error) {
       outputError.value = true;
+      draft.value = ""; // 草稿沒經過完整核對,出錯時不能留在畫面上
       errorMessage.value = payload.data ?? "助理處理這一題時出了問題。";
       // 後端只送例外類別名稱,不送訊息原文
       errorDetail.value = String(payload.error);
@@ -350,7 +366,9 @@ export function useChat(options: UseChatOptions) {
       timer.mark("firstTokenMs");
       statusText.value = "";
       slowNotice.value = ""; // 等待提示只在還沒有答案時有意義
-      output.value += token;
+      const next = applyText({ output: output.value, draft: draft.value }, token);
+      output.value = next.output;
+      draft.value = next.draft;
     }
   };
 
@@ -367,6 +385,7 @@ export function useChat(options: UseChatOptions) {
     if (closed) return; // 正常關閉(SPECIAL_END_TOKEN/使用者按停止)後瀏覽器可能還會多送一次 error,略過
     ended = "error";
     outputError.value = true;
+    draft.value = ""; // 連線中斷:草稿沒有核對完
     errorMessage.value = "連線中斷，無法取得回覆。";
     // EventSource 的錯誤事件不帶訊息(它是 Event 不是 Error),只能報事件型別。
     errorDetail.value = `EventSource 事件：${(err as Event).type}`;
@@ -401,6 +420,7 @@ export function useChat(options: UseChatOptions) {
     slowNotice,
     suggestions,
     validationNote,
+    draft,
     errorMessage,
     errorDetail,
     requestId,

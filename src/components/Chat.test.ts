@@ -41,6 +41,7 @@ const baseState = () => ({
   errorDetail: "",
   requestId: null as string | null,
   validationNote: "",
+  draft: "",
   candidates: [] as unknown[],
   plans: [] as unknown[],
   canStop: false,
@@ -49,6 +50,7 @@ const baseState = () => ({
   startedAtText: "10:00:00",
   elapsedText: "3s",
   markdownPlugins: [],
+  draftMarkdownPlugins: [],
   thoughts: [] as unknown[],
   lastThoughtText: null as string | null,
 });
@@ -109,6 +111,24 @@ check(!(await render({ output: "答案", finished: true })).includes("ui-alert-i
   const html = await render({ output: "", finished: true, validationNote: "<b>x</b>" });
   check(html.includes("&lt;b&gt;x&lt;/b&gt;") && !html.includes("<b>x</b>"), "說明是純文字,標籤會被跳脫");
 }
+
+console.log("[答案草稿]");
+{
+  const html = await render({ draft: "以下是課程:\n| 機器學習 | 三234 |\n" });
+  check(html.includes("answer-draft") && html.includes("機器學習"), "生成中:草稿顯示");
+  check(html.includes("核對課程資料中"), "標示核對中");
+  check(!html.includes("ui-skeleton") && !html.includes(NO_ANSWER), "有草稿時不畫骨架、不提示沒有回答");
+}
+{
+  const html = await render({ draft: "草稿內容\n", output: "最終答案", finished: true });
+  check(!html.includes("answer-draft") && html.includes("最終答案"), "最終答案到了:只顯示最終答案");
+}
+{
+  const html = await render({ draft: "草稿內容\n", finished: true, aborted: true });
+  check(html.includes("已停止生成") && html.includes("草稿內容"), "按停止:草稿留著");
+  check(html.includes("沒有核對完") && !html.includes(NO_ANSWER), "標成沒有核對完");
+}
+check(!(await render({ output: "答案", finished: true })).includes("answer-draft"), "沒有草稿就不畫");
 
 console.log("[其他狀態照舊]");
 check((await render({})).includes("ui-skeleton"), "生成中還沒有字:骨架");
