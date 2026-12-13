@@ -22,6 +22,7 @@ const Landing = () => import("../pages/Landing.vue");
 const ScheduleApp = () => import("../pages/ScheduleApp.vue");
 const AssistantApp = () => import("../pages/AssistantApp.vue");
 const NotFound = () => import("../pages/NotFound.vue");
+const AdminApp = () => import("../pages/admin/AdminApp.vue");
 // 跨子網域的路由不會真的渲染(beforeEach 先換掉整頁),但 vue-router 要求每條路由都有元件
 const Leaving: RouteComponent = { render: () => null };
 
@@ -36,6 +37,9 @@ const notFound: RouteRecordRaw = {
   meta: { title: "找不到這個頁面" },
 };
 
+// 後台:隱藏路由,不從任何地方連過來;資料要 ADMIN_TOKEN 才拿得到(後端驗證)
+const adminRoute: RouteRecordRaw = { path: "/admin", name: "admin", component: AdminApp, meta: { title: "後台" } };
+
 const leaveTo = (path: string, url: string): RouteRecordRaw => ({
   path,
   component: Leaving,
@@ -48,6 +52,7 @@ export function buildRoutes(site: Site): RouteRecordRaw[] {
       { path: "/", name: "schedule", component: ScheduleApp, meta: { title: SCHEDULE_TITLE } },
       { path: "/schedule", redirect: "/" },
       leaveTo("/assistant", site.links.assistant),
+      adminRoute,
       notFound,
     ];
   }
@@ -56,6 +61,7 @@ export function buildRoutes(site: Site): RouteRecordRaw[] {
       { path: "/", name: "assistant", component: AssistantApp, meta: { title: ASSISTANT_TITLE } },
       { path: "/assistant", redirect: "/" },
       leaveTo("/schedule", site.links.schedule),
+      adminRoute,
       notFound,
     ];
   }
@@ -63,6 +69,7 @@ export function buildRoutes(site: Site): RouteRecordRaw[] {
     { path: "/", name: "landing", component: Landing, meta: { title: "政大小幫手" } },
     { path: "/schedule", name: "schedule", component: ScheduleApp, meta: { title: SCHEDULE_TITLE } },
     { path: "/assistant", name: "assistant", component: AssistantApp, meta: { title: ASSISTANT_TITLE } },
+    adminRoute,
     notFound,
   ];
 }

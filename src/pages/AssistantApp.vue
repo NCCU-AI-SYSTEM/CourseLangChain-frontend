@@ -117,6 +117,7 @@
           </div>
         </form>
         <p v-if="serviceState !== 'offline'" class="composer-hint">回答可能出錯，重要事項請以學校公告為準。</p>
+        <SessionLogNotice v-if="serviceState !== 'offline'" />
 
         <!-- 範例問題:不知道從何問起時,點一下就送出(辨識優於回憶) -->
         <section v-if="history.length === 0 && serviceState !== 'offline'" class="examples" aria-label="範例問題">
@@ -138,6 +139,7 @@
 import { computed, onActivated, ref } from "vue";
 import { Icon } from "@iconify/vue";
 import NavBar from "../components/NavBar.vue";
+import SessionLogNotice from "../components/SessionLogNotice.vue";
 import SiteLink from "../components/SiteLink.vue";
 import { site } from "../site";
 import AssistantChat from "../components/AssistantChat.vue";
