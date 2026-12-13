@@ -26,6 +26,16 @@
       </ul>
     </section>
 
+    <!-- 展場示範題:後端開了示範題快取才有;按鈕文字就是快取的題目原文 -->
+    <section v-if="extras.length" aria-label="更多示範題">
+      <p class="text-sm font-medium mb-2">也可以試試</p>
+      <ul class="flex flex-wrap gap-2">
+        <li v-for="q in extras" :key="q">
+          <button type="button" class="ui-card ui-card-link demo-chip" @click="emits('click', q)">{{ q }}</button>
+        </li>
+      </ul>
+    </section>
+
     <TranscriptUpload />
   </div>
 </template>
@@ -35,6 +45,7 @@ import { computed } from "vue";
 import { Icon } from "@iconify/vue";
 import TranscriptUpload from "./TranscriptUpload.vue";
 import { useMoodle } from "../composables/useMoodle";
+import { extraQuestions, useDemoQuestions } from "../composables/useDemoQuestions";
 
 /**
  * 對話還沒開始時的首頁:說明能做什麼、給可以直接點的範例。
@@ -54,6 +65,10 @@ const features = [
   { icon: "mingcute:book-5-line", title: "Moodle 課業", example: "我這週有哪些作業還沒交？", moodle: true },
 ];
 
+
+const { questions: demoQuestions } = useDemoQuestions();
+// 範例卡片已經有的題目不重複
+const extras = computed(() => extraQuestions(demoQuestions.value, features.map((f) => f.example)));
 
 // Moodle 範例只在後端有啟用時才出現:不給使用者一個問了只會得到「無法使用」的範例
 const visibleFeatures = computed(() =>
@@ -93,6 +108,11 @@ const visibleFeatures = computed(() =>
   width: 100%;
   height: 100%;
   padding: var(--space-4);
+  text-align: left;
+}
+.demo-chip {
+  padding: var(--space-2) var(--space-3);
+  font-size: 0.875rem;
   text-align: left;
 }
 </style>

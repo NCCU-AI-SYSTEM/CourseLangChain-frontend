@@ -9,7 +9,9 @@ import {
   funnelText,
   IDLE_AFTER_MS,
   parseProgress,
+  parseQueue,
   parseSearch,
+  queueText,
   pickPhase,
   rankText,
   relaxedText,
@@ -124,6 +126,23 @@ console.log("[計時]");
   check(timing.firstEventMs === 120, "只記第一次");
   check(timing.firstProgressMs === 500 && timing.firstTokenMs === 8000, "各時間點相對送出");
   check(timing.totalMs === null, "還沒結束是 null");
+}
+
+console.log("[排隊]");
+{
+  const q = parseQueue({ type: "queue", ahead: 2, eta_sec: 45 });
+  check(q?.ahead === 2 && q.etaSec === 45 && !q.started, "排隊中帶人數與秒數");
+  check(parseQueue({ type: "queue", ahead: 1 })?.etaSec === null, "沒有 eta 是 null");
+  check(parseQueue({ type: "queue", ahead: 0, started: true })?.started === true, "輪到了");
+  check(parseQueue({ type: "queue", ahead: "2" }) === null, "人數不是數字不顯示");
+  check(queueText(2, 45) === "前面還有 2 人，約 45 秒", "人數與秒數");
+  check(queueText(1, null) === "前面還有 1 人，請稍候…", "沒有秒數");
+  check(queueText(1, 45, 7000) === "前面還有 1 人，約 40 秒", "秒數倒數，10 秒以上取 5 的倍數");
+  check(queueText(1, 12, 5000) === "前面還有 1 人，約 7 秒", "10 秒以下照實倒數");
+  check(queueText(1, 12, 13000) === "前面還有 1 人，快輪到你了…", "倒數完");
+  const base = { hasProgress: false, gotMessage: true, idleMs: 0, etaSec: 30, courseTool: false };
+  check(waitingFor({ ...base, stage: "queued", queueAhead: 3 }) === "前面還有 3 人，約 30 秒", "排隊中狀態列馬上顯示，不等閒置");
+  check(waitingFor({ ...base, stage: "received", queueAhead: null }) === "", "輪到之後回到原本的邏輯");
 }
 
 console.log(`\n結果:${pass} passed, ${fail} failed`);
