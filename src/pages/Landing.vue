@@ -54,7 +54,11 @@
           </li>
         </ul>
       </div>
+
+      <GuestbookWall />
     </main>
+
+    <GuestbookButton />
 
     <footer class="site-footer">
       <div class="max-w-container mx-auto px-4 py-6 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
@@ -70,6 +74,8 @@ import { onActivated } from "vue";
 import { Icon } from "@iconify/vue";
 import NavBar from "../components/NavBar.vue";
 import SiteLink from "../components/SiteLink.vue";
+import GuestbookButton from "../components/guestbook/GuestbookButton.vue";
+import GuestbookWall from "../components/guestbook/GuestbookWall.vue";
 import { site } from "../site";
 import { landingEntries } from "../config/landingEntries";
 import type { LandingEntry } from "../config/landingEntries";
