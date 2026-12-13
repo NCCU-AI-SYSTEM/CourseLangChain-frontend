@@ -3,6 +3,7 @@ import { validRequestId } from "../utils/requestId";
 import {
   CONNECT_TEXT,
   createTimer,
+  displayText,
   parseProgress,
   parseSearch,
   pickPhase,
@@ -171,7 +172,7 @@ export function useChat(options: UseChatOptions) {
   const lastThoughtText = computed(() => {
     for (let i = thoughts.value.length - 1; i >= 0; i--) {
       const t = thoughts.value[i];
-      if (t.kind === "text") return t.text;
+      if (t.kind === "text") return displayText(t.stage, t.text);
     }
     return null;
   });
@@ -262,7 +263,7 @@ export function useChat(options: UseChatOptions) {
           etaSec = p.stage === "warming" ? p.etaSec : null;
           courseTool = p.course;
           pushThought(p.stage, p.text);
-          pushNote(p.text);
+          pushNote(displayText(p.stage, p.text));
         }
       } else if (payload.type === "search") {
         const search = parseSearch(payload);

@@ -5,6 +5,7 @@
  */
 import {
   createTimer,
+  displayText,
   funnelText,
   IDLE_AFTER_MS,
   parseProgress,
@@ -104,6 +105,10 @@ console.log("[狀態列選句:三種後端]");
   check(pickPhase({ ...base, runningGroup: "搜尋資料庫：獎學金", waiting: "x" }) === "搜尋資料庫：獎學金", "AI 助手:跑到一半的區塊優先");
   check(pickPhase({ ...base, answering: true, waiting: "x" }) === "正在整理回覆…", "出字之後:整理回覆");
 }
+
+console.log("[思考中]");
+check(displayText("note", "我先查星期三的課。") === "思考中：我先查星期三的課。", "note 加上思考中");
+check(displayText("tool", "正在找機器學習相關的課…") === "正在找機器學習相關的課…", "其他句子照原文");
 
 console.log("[計時]");
 {

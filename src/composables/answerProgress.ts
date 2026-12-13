@@ -40,6 +40,12 @@ export type ThoughtLine =
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const count = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
 
+/** 模型自己寫的中間文字(note):是思考過程,不是答案。狀態列加上這個前綴 */
+export const NOTE_PREFIX = "思考中：";
+
+/** 狀態列與進度清單顯示的句子:note 加上「思考中：」,其他照原文 */
+export const displayText = (stage: ProgressStage, text: string): string => (stage === "note" ? NOTE_PREFIX + text : text);
+
 /** progress 事件 → {stage, text, etaSec};格式不對回 null(不顯示,也不讓串流壞掉) */
 export function parseProgress(
   p: any
