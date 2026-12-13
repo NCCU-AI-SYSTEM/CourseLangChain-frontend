@@ -10,6 +10,7 @@
           <h1 id="hero-title" class="hero-title">你想做什麼？</h1>
           <p class="hero-sub">選一個助理開始：排課表、查選課資訊，或問政大生活的大小事。</p>
         </div>
+        <GuestbookWall />
       </section>
 
       <!-- 兩個入口是平行的選擇,所以兩張卡片同等份量;整張卡片都能點。
@@ -54,8 +55,6 @@
           </li>
         </ul>
       </div>
-
-      <GuestbookWall />
     </main>
 
     <GuestbookButton />
@@ -100,6 +99,7 @@ const ctaOf = (e: LandingEntry) => {
 /* ---- 主視覺(class 不叫 .hero:daisyUI 有同名元件,會把內容置中) ----
    淺藍漸層 + 右上一團很淡的光暈,往下淡出到頁面底色(底部不能有色,不然會看到接縫);字用政大藍。 */
 .landing-hero {
+  position: relative; /* 留言彈幕層鋪在這裡 */
   padding: var(--space-12) 0 calc(var(--space-16) + var(--space-12));
   background:
     radial-gradient(
@@ -135,6 +135,7 @@ const ctaOf = (e: LandingEntry) => {
 
 /* ---- 入口卡片:往上疊在漸層下緣;上方展示圖,下方文字 ---- */
 .entries {
+  position: relative; /* hero 變成定位元素後,入口卡片要自己疊在它上面 */
   margin-top: calc(-1 * (var(--space-16) + var(--space-8)));
 }
 .entry-card {

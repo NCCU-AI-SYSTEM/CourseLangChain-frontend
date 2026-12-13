@@ -2,7 +2,7 @@
   <AppModal :open="open" title="留言給我們" size="sm" @close="emit('close')">
     <div v-if="done" class="gb-done" role="status">
       <p class="gb-done-title">謝謝！你的留言會出現在首頁。</p>
-      <button type="button" class="btn btn-primary" @click="emit('close')">關閉</button>
+      <button ref="closeBtn" type="button" class="btn btn-primary" @click="emit('close')">關閉</button>
     </div>
 
     <form v-else class="gb-form" @submit.prevent="submit">
@@ -12,18 +12,17 @@
       </label>
 
       <label class="gb-field">
-        <span class="gb-label">
-          留言
-          <span class="gb-count" :class="{ 'is-full': count >= TEXT_MAX }">{{ count }} / {{ TEXT_MAX }}</span>
-        </span>
+        <span class="gb-label">留言</span>
         <textarea
           v-model="text"
           class="textarea textarea-bordered gb-textarea"
           rows="3"
           required
+          aria-describedby="gb-count"
           placeholder="想對我們說的話（最多 60 字）"
         ></textarea>
       </label>
+      <p id="gb-count" class="gb-count" :class="{ 'is-full': count >= TEXT_MAX }">已輸入 {{ count }} / {{ TEXT_MAX }} 字</p>
 
       <p v-if="error" class="gb-error" role="alert">{{ error }}</p>
 
@@ -39,7 +38,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import AppModal from "../AppModal.vue";
 import { useSession } from "../../composables/useSession";
 import {
@@ -63,6 +62,7 @@ const text = ref("");
 const error = ref("");
 const sending = ref(false);
 const done = ref(false);
+const closeBtn = ref<HTMLButtonElement | null>(null);
 const count = computed(() => charCount(text.value));
 
 // 輸入時就裁到上限(以字元計,不切開表情符號)
@@ -95,7 +95,10 @@ async function submit() {
   sending.value = false;
   if (r.kind === "ok") {
     done.value = true;
-    void refresh();
+    void refresh(true);
+    // 送出鈕隨表單消失,焦點要接到成功畫面的關閉鈕,不然鍵盤與讀屏使用者會掉出對話框
+    await nextTick();
+    closeBtn.value?.focus();
   } else if (r.kind === "disabled") {
     error.value = "留言板已經關閉。";
   } else {
@@ -119,6 +122,12 @@ async function submit() {
   display: flex;
   justify-content: space-between;
   gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-gray-600);
+}
+.gb-count {
+  margin-top: calc(-1 * var(--space-2));
+  text-align: right;
   font-size: var(--text-sm);
   color: var(--color-gray-600);
 }

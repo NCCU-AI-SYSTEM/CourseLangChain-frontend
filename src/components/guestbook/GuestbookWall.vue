@@ -1,63 +1,47 @@
 <template>
-  <section v-if="enabled && items.length" class="gb-wall" aria-labelledby="gb-wall-title">
-    <div class="gb-head">
-      <h2 id="gb-wall-title" class="gb-title">大家的留言</h2>
-      <button
-        v-if="!reduced"
-        type="button"
-        class="btn btn-ghost btn-sm"
-        :aria-pressed="paused"
-        @click="paused = !paused"
-      >
-        {{ paused ? "播放動畫" : "暫停動畫" }}
-      </button>
-    </div>
-
-    <!-- 動畫關閉(系統設定 prefers-reduced-motion):靜態清單,最新 10 則 -->
-    <ul v-if="reduced" class="gb-static">
+  <!--
+    彈幕層:鋪在首頁 hero 上方,pointer-events 全關,點不到它,所以不會擋住導覽列、入口卡片與按鈕。
+    底部留出入口卡片疊上來的那段(6.5rem),彈幕不會飄到卡片後面。
+  -->
+  <div v-if="enabled && items.length" ref="layer" class="gb-layer" :class="{ 'is-static': reduced }" :style="{ '--w': `${width}px`, '--dm-size': `${fontPx}px` }">
+    <!-- prefers-reduced-motion:不產生任何會動的節點,改成靜態清單 -->
+    <ul v-if="reduced" class="gb-static" aria-label="大家的留言">
       <li v-for="m in items.slice(0, 10)" :key="m.id" class="gb-card">
         <span class="gb-nick">{{ displayNick(m.nick) }}</span>
-        <span class="gb-text">{{ m.text }}</span>
+        <span>{{ m.text }}</span>
       </li>
     </ul>
 
     <template v-else>
-      <!-- 螢幕閱讀器讀這份清單;下面兩層動畫只是視覺 -->
-      <ul class="sr-only">
+      <!-- 螢幕閱讀器讀這份清單;飄動的彈幕只是視覺 -->
+      <ul class="sr-only" aria-label="大家的留言">
         <li v-for="m in items.slice(0, 10)" :key="m.id">{{ displayNick(m.nick) }}：{{ m.text }}</li>
       </ul>
 
-      <div class="gb-bubbles" :class="{ 'is-paused': paused }" aria-hidden="true">
-        <div
-          v-for="(b, s) in bubbleSlots"
-          :key="s"
-          class="gb-bubble"
-          :class="`slot-${s}`"
-          :style="{ animationDelay: `${s * 3.2}s` }"
-          @animationiteration="nextBubble(s)"
+      <div class="gb-field" :class="{ 'is-paused': paused }" aria-hidden="true">
+        <span
+          v-for="f in active"
+          :key="f.key"
+          class="gb-dm"
+          :style="{ top: `calc(${f.track} * 100% / ${trackCount})`, animationDuration: `${f.dur}s` }"
+          @animationend="remove(f.key)"
         >
-          <span class="gb-nick">{{ displayNick(b.nick) }}</span>
-          <span class="gb-text">{{ b.text }}</span>
-        </div>
+          <span class="gb-nick">{{ f.nick }}</span>{{ f.text }}
+        </span>
       </div>
 
-      <div class="gb-marquee" :class="{ 'is-paused': paused }" aria-hidden="true">
-        <div class="gb-track" :style="{ animationDuration: `${duration}s` }" @animationiteration="applyPending">
-          <span v-for="(m, i) in loop" :key="i" class="gb-chip">
-            <span class="gb-nick">{{ displayNick(m.nick) }}</span>
-            {{ m.text }}
-          </span>
-        </div>
-      </div>
+      <button type="button" class="gb-pause btn btn-ghost btn-xs" :class="{ 'btn-active': paused }" :aria-pressed="paused" @click="paused = !paused">
+        暫停動畫
+      </button>
     </template>
-  </section>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
-import { useMediaQuery } from "@vueuse/core";
-import { POLL_MS, displayNick, useGuestbook } from "../../composables/useGuestbook";
-import type { GuestbookItem } from "../../composables/useGuestbook";
+import { useElementSize, useMediaQuery } from "@vueuse/core";
+import { DanmakuQueue, flightSeconds, freeTracks, trackBusyMs } from "../../composables/danmaku";
+import { displayNick, nextDelay, useGuestbook } from "../../composables/useGuestbook";
 
 const { enabled, items, ensureProbed, refresh } = useGuestbook();
 
@@ -65,205 +49,210 @@ const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
 const narrow = useMediaQuery("(max-width: 639px)");
 const paused = ref(false);
 
-// ---- 跑馬燈 ----
-// 一圈的內容固定在「開始新一圈」那一刻才換成最新的:動畫中途換內容會讓畫面跳一下。
-const shown = ref<GuestbookItem[]>([]);
-const MIN_CHIPS = 12; // 一圈至少這麼多格,寬螢幕才不會有空白
-const SEC_PER_CHIP = 6.5;
+const layer = ref<HTMLElement | null>(null);
+const { width } = useElementSize(layer);
 
-const base = computed(() => {
-  const src = shown.value;
-  if (!src.length) return [];
-  const times = Math.ceil(MIN_CHIPS / src.length);
-  return Array.from({ length: times }, () => src).flat();
-});
-const loop = computed(() => [...base.value, ...base.value]); // 動畫走到 -50% 就和起點一模一樣
-const duration = computed(() => base.value.length * SEC_PER_CHIP);
+// 桌面 5 軌、最多同時 8 則、16px;手機 3 軌、4 則、13px
+const trackCount = computed(() => (narrow.value ? 3 : 5));
+const maxActive = computed(() => (narrow.value ? 4 : 8));
+const fontPx = computed(() => (narrow.value ? 13 : 16));
 
-function applyPending() {
-  shown.value = items.value;
+const GAP_PX = 48; // 同一軌前後兩則的最小間距
+const FRESH_GAP_MS = 1200; // 有新留言時的出場間隔
+const REPLAY_GAP_MS = 3200; // 重播舊留言時稍慢
+const TICK_MS = 500;
+
+type Flying = { key: number; track: number; nick: string; text: string; dur: number };
+const active = ref<Flying[]>([]);
+const queue = new DanmakuQueue();
+watch(items, (v) => queue.update(v), { immediate: true });
+
+let freeAt: number[] = []; // 每軌「尾端離開右緣再空出間距」的時間點
+let lastSpawn = 0;
+let nextKey = 1;
+
+// 用 canvas 量字寬,不必先把節點放進頁面再讀 layout
+let ctx: CanvasRenderingContext2D | null | undefined;
+function textWidth(nick: string, text: string): number {
+  if (ctx === undefined) ctx = document.createElement("canvas").getContext("2d");
+  const size = fontPx.value;
+  if (!ctx) return (nick.length + text.length + 1) * size;
+  const family = getComputedStyle(document.body).fontFamily;
+  ctx.font = `500 ${size}px ${family}`;
+  const n = ctx.measureText(nick).width;
+  ctx.font = `400 ${size}px ${family}`;
+  return n + 8 + ctx.measureText(text).width + 6; // 暱稱右邊的空隙與文字陰影
 }
 
-// ---- 泡泡 ----
-const slotCount = computed(() => Math.min(narrow.value ? 2 : 5, items.value.length));
-const offsets = ref<number[]>([0, 0, 0, 0, 0]); // 每個泡泡下一輪輪到第幾則(每輪往後跳 slot 數)
-
-const bubbleSlots = computed(() => {
-  const n = items.value.length;
-  const k = slotCount.value;
-  if (!n) return [];
-  return Array.from({ length: k }, (_, s) => items.value[(s + offsets.value[s] * k) % n]);
-});
-
-// 泡泡淡出到看不見時換下一則;最新的留言排在最前面,所以最先被看到
-function nextBubble(s: number) {
-  offsets.value = offsets.value.map((v, i) => (i === s ? v + 1 : v));
+function remove(key: number) {
+  active.value = active.value.filter((f) => f.key !== key);
 }
 
-// ---- 輪詢:頁面看不到時暫停 ----
-let timer: ReturnType<typeof setInterval> | null = null;
 function tick() {
-  if (!document.hidden) void refresh();
+  const w = width.value;
+  if (paused.value || document.hidden || reduced.value || !isActive || !w) return;
+  if (active.value.length >= maxActive.value) return;
+  const now = performance.now();
+  if (now - lastSpawn < (queue.hasFresh ? FRESH_GAP_MS : REPLAY_GAP_MS)) return;
+  if (freeAt.length !== trackCount.value) freeAt = Array.from({ length: trackCount.value }, (_, i) => freeAt[i] ?? 0);
+  const free = freeTracks(freeAt, now);
+  if (!free.length) return; // 軌道全滿就等,不硬塞
+  const m = queue.next();
+  if (!m) return;
+  const nick = displayNick(m.nick);
+  const itemW = textWidth(nick, m.text);
+  const track = free[Math.floor(Math.random() * free.length)];
+  freeAt[track] = now + trackBusyMs(w, itemW, GAP_PX);
+  lastSpawn = now;
+  active.value = [...active.value, { key: nextKey++, track, nick, text: m.text, dur: flightSeconds(w, itemW) }];
+}
+
+// 暫停期間彈幕停在原地,恢復時把各軌的時間點往後推同樣的時間
+let pausedAt = 0;
+watch(paused, (p) => {
+  const now = performance.now();
+  if (p) {
+    pausedAt = now;
+  } else if (pausedAt) {
+    const d = now - pausedAt;
+    freeAt = freeAt.map((t) => t + d);
+    lastSpawn += d;
+    pausedAt = 0;
+  }
+});
+
+// ---- 排程與輪詢 ----
+// isActive:App.vue 用 KeepAlive,離開首頁後元件還活著,不能繼續排彈幕或輪詢
+let isActive = true;
+let tickTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+function schedulePoll() {
+  pollTimer = setTimeout(async () => {
+    pollTimer = null;
+    if (!isActive || !enabled.value) return;
+    if (!document.hidden) await refresh();
+    if (isActive && enabled.value && !pollTimer) schedulePoll();
+  }, nextDelay());
 }
 function onVisible() {
-  if (!document.hidden) void refresh();
+  if (isActive && enabled.value && !document.hidden) void refresh();
 }
 function start() {
-  if (timer) return;
-  timer = setInterval(tick, POLL_MS);
-  document.addEventListener("visibilitychange", onVisible);
+  if (!isActive || !enabled.value) return;
+  if (!tickTimer) tickTimer = setInterval(tick, TICK_MS);
+  if (!pollTimer) {
+    document.addEventListener("visibilitychange", onVisible);
+    schedulePoll();
+  }
 }
 function stop() {
-  if (timer) clearInterval(timer);
-  timer = null;
+  if (tickTimer) clearInterval(tickTimer);
+  if (pollTimer) clearTimeout(pollTimer);
+  tickTimer = pollTimer = null;
   document.removeEventListener("visibilitychange", onVisible);
+  active.value = [];
+  freeAt = [];
 }
-
-// 第一次有資料時直接顯示;之後新留言等這一圈走完再換
-watch(
-  items,
-  (v) => {
-    if (!shown.value.length || reduced.value) shown.value = v;
-  },
-  { immediate: true }
-);
 
 onMounted(async () => {
   await ensureProbed();
-  start();
+  start(); // 探測結果是關閉、或探測期間已離開首頁,start() 都不會開始
 });
-// App.vue 用 KeepAlive:離開首頁時停止輪詢,回來時立刻抓一次
 onActivated(() => {
+  isActive = true;
   if (enabled.value) {
     void refresh();
     start();
   }
 });
-onDeactivated(stop);
-onBeforeUnmount(stop);
+onDeactivated(() => {
+  isActive = false;
+  stop();
+});
+onBeforeUnmount(() => {
+  isActive = false;
+  stop();
+});
 </script>
 
 <style scoped>
-.gb-wall {
-  max-width: var(--container-max);
-  margin: 0 auto;
-  padding: 0 var(--space-4) var(--space-12);
-}
-.gb-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-.gb-title {
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
-  color: var(--color-primary-text);
+.gb-layer {
+  position: absolute;
+  inset: 0 0 6.5rem 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
 }
 .gb-nick {
   margin-right: var(--space-2);
   color: var(--color-primary-text);
   font-weight: var(--weight-medium);
 }
-.gb-text {
-  overflow-wrap: anywhere;
+
+/* ---- 彈幕:只動 transform,同一速度從右緣外飛到左緣外 ---- */
+.gb-field {
+  position: absolute;
+  inset: 0;
+}
+.gb-dm {
+  position: absolute;
+  left: 100%;
+  white-space: nowrap;
+  font-size: var(--dm-size);
+  line-height: 1.6;
+  color: var(--color-gray-900);
+  /* 多層底色光暈當描邊:淺色主題是白邊、深色主題是深色邊(gray-0 跟著主題換),兩種都看得清楚 */
+  text-shadow:
+    0 0 2px var(--color-gray-0),
+    0 0 4px var(--color-gray-0),
+    1px 1px 2px var(--color-gray-0),
+    -1px -1px 2px var(--color-gray-0);
+  will-change: transform;
+  animation: gb-fly linear forwards;
+}
+@keyframes gb-fly {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(calc(-1 * var(--w) - 100%), 0, 0);
+  }
+}
+.gb-field.is-paused .gb-dm {
+  animation-play-state: paused;
 }
 
-/* ---- 靜態清單 ---- */
+/* 小按鈕放右上角;這是彈幕層裡唯一接收點擊的東西 */
+.gb-pause {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  pointer-events: auto;
+  color: var(--color-gray-600);
+}
+
+/* ---- 靜態清單(動畫關閉時):放在 hero 文字下方 ---- */
+.gb-layer.is-static {
+  position: static;
+  max-width: var(--container-max);
+  margin: var(--space-4) auto 0;
+  padding: 0 var(--space-4);
+  overflow: visible;
+  pointer-events: auto;
+}
 .gb-static {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
 .gb-card {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-primary-line);
   border-radius: var(--radius-lg);
   background-color: var(--color-gray-0);
+  color: var(--color-gray-900);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
-}
-
-/* ---- 泡泡:只用 opacity 與小幅 translateY,慢慢淡入淡出 ---- */
-.gb-bubbles {
-  position: relative;
-  height: 11.5rem;
-  overflow: hidden;
-}
-.gb-bubble {
-  position: absolute;
-  margin-top: 0.75rem; /* 往上飄 0.5rem 時不被容器邊界裁掉 */
-  max-width: min(15rem, 31%);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-primary-line);
-  border-radius: var(--radius-lg);
-  background-color: var(--color-primary-surface);
-  box-shadow: var(--shadow-sm);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  opacity: 0;
-  animation: gb-float 16s linear infinite backwards;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.slot-0 { left: 2%;  top: 0; }
-.slot-1 { left: 35%; top: 0.75rem; }
-.slot-2 { left: 68%; top: 0; }
-.slot-3 { left: 18%; top: 5.75rem; }
-.slot-4 { left: 52%; top: 5.5rem; }
-@keyframes gb-float {
-  0%   { opacity: 0; transform: translateY(0.5rem); }
-  15%  { opacity: 1; }
-  85%  { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-0.5rem); }
-}
-.gb-bubbles.is-paused .gb-bubble,
-.gb-marquee.is-paused .gb-track {
-  animation-play-state: paused;
-}
-
-/* ---- 跑馬燈:單向、等速、很慢 ---- */
-.gb-marquee {
-  overflow: hidden;
-  border-block: 1px solid var(--color-primary-line);
-  background-color: var(--color-gray-0);
-  mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent);
-}
-.gb-track {
-  display: flex;
-  width: max-content;
-  padding: var(--space-3) 0;
-  animation: gb-scroll linear infinite;
-}
-.gb-marquee:hover .gb-track,
-.gb-marquee:focus-within .gb-track {
-  animation-play-state: paused;
-}
-.gb-chip {
-  flex: none;
-  max-width: 24rem;
-  margin-right: var(--space-8);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-base);
-}
-@keyframes gb-scroll {
-  to { transform: translateX(-50%); }
-}
-
-@media (max-width: 639px) {
-  .gb-bubbles {
-    height: 10.25rem;
-  }
-  .gb-bubble {
-    max-width: 78%;
-    -webkit-line-clamp: 3;
-  }
-  .slot-0 { left: 2%;  top: 0; }
-  .slot-1 { left: 20%; top: 4.75rem; }
 }
 </style>

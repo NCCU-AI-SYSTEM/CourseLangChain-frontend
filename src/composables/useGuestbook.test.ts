@@ -9,6 +9,7 @@ import {
   clampText,
   displayNick,
   fetchList,
+  nextDelay,
   parseItems,
   submitComment,
   validateText,
@@ -66,6 +67,22 @@ check(parsed[2].text === "<img src=x onerror=alert(1)>", "文字原樣保留(顯
 check(parseItems(null).length === 0 && parseItems({ items: "x" }).length === 0, "格式不對回空清單");
 check(parseItems({ items: Array.from({ length: 80 }, (_, i) => ({ id: `${i}`, text: "x" })) }).length === 50, "最多 50 則");
 
+// 去重、不可見控制字元
+const dedup = parseItems({
+  items: [
+    { id: "1", text: "第一則" },
+    { id: "1", text: "同 id 重複" },
+    { id: "2", text: "\u200b\u202e\u200d" },
+    { id: "3", nick: "\u200b乙\u202e", text: "你\u200b好\u0007" },
+  ],
+});
+check(dedup.length === 2 && dedup[0].text === "第一則", "同 id 只留第一則");
+check(dedup[1].text === "你好" && dedup[1].nick === "乙", "零寬、bidi 與控制碼被清掉");
+check(!dedup.some((m) => m.id === "2"), "清掉後為空的留言被丟掉");
+
+// 輪詢間隔:10 秒 ±20%
+check(nextDelay(() => 0) === 8000 && nextDelay(() => 1) === 12000 && nextDelay(() => 0.5) === 10000, "輪詢間隔 10 秒 ±20%");
+
 async function main() {
   // 404 = 功能關閉;連不上、5xx 是 error
   check((await fetchList(reply(404))).kind === "disabled", "GET 404 視為功能關閉");
@@ -91,6 +108,10 @@ async function main() {
   check(limited.kind === "rejected" && limited.message === "請 30 秒後再留言", "429 顯示後端的 detail");
   const limited2 = await submitComment("", "x", "sid", reply(429, null));
   check(limited2.kind === "rejected" && limited2.message.includes("頻繁"), "429 沒有 detail 時用預設訊息");
+  const arr = await submitComment("", "x", "sid", reply(422, { detail: [{ loc: ["body", "text"], msg: "too long" }] }));
+  check(arr.kind === "rejected" && arr.message === "送出失敗，請稍後再試。", "422 的 detail 是陣列時不顯示,用預設訊息");
+  const busy = await submitComment("", "x", "sid", reply(503, { detail: "服務忙碌中" }));
+  check(busy.kind === "rejected" && busy.message === "服務忙碌中", "503 字串 detail 照顯示");
   check((await submitComment("", "x", "sid", reply(404))).kind === "disabled", "POST 404 視為功能關閉");
   check((await submitComment("", "x", "sid", throws)).kind === "rejected", "連不上顯示失敗訊息");
 
