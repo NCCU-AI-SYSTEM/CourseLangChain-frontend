@@ -5,6 +5,7 @@
     <main id="main" class="flex-1">
       <!-- 主視覺:接在導覽列下面的淺藍漸層,入口卡片往上疊在它的下緣 -->
       <section class="landing-hero" aria-labelledby="hero-title">
+        <GuestbookWall />
         <div class="max-w-container mx-auto px-4">
           <p class="hero-eyebrow">給政大學生的選課與校園小幫手</p>
           <h1 id="hero-title" class="hero-title">你想做什麼？</h1>
@@ -56,6 +57,8 @@
       </div>
     </main>
 
+    <GuestbookButton />
+
     <footer class="site-footer">
       <div class="max-w-container mx-auto px-4 py-6 flex flex-col sm:flex-row gap-2 sm:items-center sm:justify-between">
         <span class="footer-brand">政大小幫手</span>
@@ -70,6 +73,8 @@ import { onActivated } from "vue";
 import { Icon } from "@iconify/vue";
 import NavBar from "../components/NavBar.vue";
 import SiteLink from "../components/SiteLink.vue";
+import GuestbookButton from "../components/guestbook/GuestbookButton.vue";
+import GuestbookWall from "../components/guestbook/GuestbookWall.vue";
 import { site } from "../site";
 import { landingEntries } from "../config/landingEntries";
 import type { LandingEntry } from "../config/landingEntries";
