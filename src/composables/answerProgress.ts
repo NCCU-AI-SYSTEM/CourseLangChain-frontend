@@ -94,13 +94,26 @@ export function parseQueue(p: any): QueueInfo | null {
   return { ahead, etaSec: eta ? eta : null, started: p?.started === true };
 }
 
-/** 前面還有 2 人，約 45 秒;秒數從收到事件起倒數,10 秒以上取 5 的倍數,倒數完改說快輪到了 */
-export function queueText(ahead: number, etaSec: number | null, idleMs = 0): string {
+/**
+ * 預計輪到的時間點(毫秒):只提前、不延後。後端每 15 秒重送一次預估,正在回答的那題超過平均時
+ * 新的預估會比剩下的倒數長;畫面不跟著倒退,維持原本的倒數,數完改說快輪到了。
+ */
+export function queueDeadline(prev: number | null, nowMs: number, etaSec: number | null): number | null {
+  if (!etaSec) return prev;
+  const next = nowMs + etaSec * 1000;
+  return prev === null ? next : Math.min(prev, next);
+}
+
+/** 還剩幾秒(無條件進位);沒有預估是 null */
+export const queueLeftSec = (deadline: number | null, nowMs: number): number | null =>
+  deadline === null ? null : Math.ceil((deadline - nowMs) / 1000);
+
+/** 前面還有 2 人，約 45 秒;10 秒以上取 5 的倍數,數到 0 改說快輪到了;沒有預估說請稍候 */
+export function queueText(ahead: number, leftSec: number | null): string {
   const head = `前面還有 ${formatCount(ahead)} 人`;
-  if (!etaSec) return `${head}，請稍候…`;
-  const left = etaSec - Math.floor(idleMs / 1000);
-  if (left <= 0) return `${head}，快輪到你了…`;
-  return `${head}，約 ${left < 10 ? left : Math.ceil(left / 5) * 5} 秒`;
+  if (leftSec === null) return `${head}，請稍候…`;
+  if (leftSec <= 0) return `${head}，快輪到你了…`;
+  return `${head}，約 ${leftSec < 10 ? leftSec : Math.ceil(leftSec / 5) * 5} 秒`;
 }
 
 /** 共 2,813 門 → 星期三 412 門 → 英文授課 37 門 */
@@ -195,6 +208,8 @@ export interface WaitingInput {
   courseTool: boolean;
   /** 排隊中:前面還有幾人;沒在排隊是 null */
   queueAhead?: number | null;
+  /** 排隊中:預計還要幾秒(queueLeftSec);沒有預估是 null */
+  queueLeftSec?: number | null;
 }
 
 /**
@@ -203,7 +218,7 @@ export interface WaitingInput {
  */
 export function waitingFor(w: WaitingInput): string {
   // 排隊中一律顯示人數與倒數,不等 IDLE_AFTER_MS
-  if (w.stage === "queued" && w.queueAhead != null) return queueText(w.queueAhead, w.etaSec, w.idleMs);
+  if (w.stage === "queued" && w.queueAhead != null) return queueText(w.queueAhead, w.queueLeftSec ?? null);
   if (w.hasProgress) return waitingText(w.stage, w.idleMs, w.etaSec, w.courseTool);
   if (!w.gotMessage && w.stage === "connecting") return waitingText("connecting", w.idleMs);
   return "";
