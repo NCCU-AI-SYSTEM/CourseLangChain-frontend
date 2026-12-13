@@ -13,7 +13,10 @@ RUN corepack enable
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml ./
-RUN corepack install && pnpm install --frozen-lockfile
+# The pnpm store is a BuildKit cache mount: when pnpm-lock.yaml changes, only the packages that
+# changed are downloaded. node_modules itself is still written into the image layer.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    corepack install && pnpm install --frozen-lockfile --store-dir /pnpm/store
 
 FROM base_env AS builder
 
