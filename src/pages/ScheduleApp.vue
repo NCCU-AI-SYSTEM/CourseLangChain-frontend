@@ -75,6 +75,7 @@
             </button>
           </form>
           <UsageNotes />
+          <SessionLogNotice />
         </div>
       </section>
 
@@ -120,6 +121,7 @@ import MoodleLogin from "../components/MoodleLogin.vue";
 import { Icon } from "@iconify/vue";
 import Intro from "../components/Intro.vue";
 import UsageNotes from "../components/UsageNotes.vue";
+import SessionLogNotice from "../components/SessionLogNotice.vue";
 import SchedulePanel from "../components/SchedulePanel.vue";
 import CourseDetail from "../components/CourseDetail.vue";
 import HelpGuide from "../components/HelpGuide.vue";

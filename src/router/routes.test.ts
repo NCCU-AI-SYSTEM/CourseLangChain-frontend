@@ -55,5 +55,9 @@ console.log("[docs 子網域]");
   check(hasNotFound(r), "其他路徑是找不到頁面");
 }
 
+for (const host of ["example.org", "course.example.org", "docs.example.org"]) {
+  check(nameAt(at(host), "/admin") === "admin", `${host} 有隱藏的 /admin 後台`);
+}
+
 console.log(`\n結果:${pass} passed, ${fail} failed`);
 if (fail) throw new Error(`${fail} 項失敗`);

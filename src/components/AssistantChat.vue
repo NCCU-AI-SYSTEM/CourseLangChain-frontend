@@ -161,6 +161,7 @@ import { Icon } from "@iconify/vue";
 import VueMarkdown from "vue-markdown-render";
 import type MarkdownIt from "markdown-it";
 import { useChat } from "../composables/useChat";
+import { logAssistantTurn } from "../composables/sessionLog";
 import { ASSISTANT_ASK_URL } from "../config/assistant";
 import ProgressList from "./ProgressList.vue";
 import SourcesModal from "./SourcesModal.vue";
@@ -190,6 +191,7 @@ const emits = defineEmits<{
   (e: "retry", question: string): void;
 }>();
 
+const turnStartedAt = Date.now();
 const progressId = `progress-${Math.random().toString(36).slice(2, 10)}`;
 
 // 回答裡的 Markdown 圖片一律不渲染(與 Chat.vue 同一條規則)。圖片會被瀏覽器自動載入,網址可以夾帶資料;
@@ -219,7 +221,21 @@ const {
   sessionId: props.sessionId,
   endpoint: ASSISTANT_ASK_URL,
   live: props.live,
-  onFinish: (message) => emits("finish", message),
+  onFinish: (message) => {
+    // 對話紀錄(後端 SESSION_LOG 開著才送):AI 助手的後端拿不到內容,由這裡送問題、答案、來源
+    if (message.output || errorMessage.value) {
+      void logAssistantTurn({
+        sessionId: props.sessionId,
+        question: props.input,
+        answer: message.output,
+        sources: sources.value,
+        live: meta.value?.live ?? null,
+        error: !!errorMessage.value,
+        elapsedMs: Date.now() - turnStartedAt,
+      });
+    }
+    emits("finish", message);
+  },
   onError: () => emits("error"),
 });
 
