@@ -1,9 +1,9 @@
 <template>
   <!--
-    彈幕層:鋪在首頁 hero 上方,pointer-events 全關,點不到它,所以不會擋住導覽列、入口卡片與按鈕。
-    底部留出入口卡片疊上來的那段(6.5rem),彈幕不會飄到卡片後面。
+    彈幕帶:hero 開頭的一條專用區塊(軌道數 × 軌高),在 eyebrow 與標題的上方,彈幕不會進到文字的範圍。
+    pointer-events 全關,點不到它;只有右上角的暫停鈕接收點擊。
   -->
-  <div v-if="enabled && items.length" ref="layer" class="gb-layer" :class="{ 'is-static': reduced }" :style="{ '--w': `${width}px`, '--dm-size': `${fontPx}px` }">
+  <div v-if="enabled && items.length" ref="layer" class="gb-layer" :class="{ 'is-static': reduced }" :style="{ '--w': `${width}px`, '--dm-size': `${fontPx}px`, '--lane-h': `${laneH}px`, '--lanes': trackCount }">
     <!-- prefers-reduced-motion:不產生任何會動的節點,改成靜態清單 -->
     <ul v-if="reduced" class="gb-static" aria-label="大家的留言">
       <li v-for="m in items.slice(0, 10)" :key="m.id" class="gb-card">
@@ -23,7 +23,7 @@
           v-for="f in active"
           :key="f.key"
           class="gb-dm"
-          :style="{ top: `calc(${f.track} * 100% / ${trackCount})`, animationDuration: `${f.dur}s` }"
+          :style="{ top: `calc(${f.track} * var(--lane-h))`, animationDuration: `${f.dur}s` }"
           @animationend="remove(f.key)"
         >
           <span class="gb-nick">{{ f.nick }}</span>{{ f.text }}
@@ -56,6 +56,7 @@ const { width } = useElementSize(layer);
 const trackCount = computed(() => (narrow.value ? 3 : 5));
 const maxActive = computed(() => (narrow.value ? 4 : 8));
 const fontPx = computed(() => (narrow.value ? 13 : 16));
+const laneH = computed(() => (narrow.value ? 26 : 28));
 
 const GAP_PX = 48; // 同一軌前後兩則的最小間距
 const FRESH_GAP_MS = 1200; // 有新留言時的出場間隔
@@ -177,12 +178,20 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* 帶狀區:高度 = 軌數 × 軌高。往上吃掉 hero 的上方 padding(Landing.vue 是 space-12,sm 以上 space-16),
+   整體只多出「軌道高度 − 原本的 padding」,版面不會被撐太高 */
 .gb-layer {
-  position: absolute;
-  inset: 0 0 6.5rem 0;
-  z-index: 1;
+  position: relative;
+  height: calc(var(--lanes) * var(--lane-h));
+  margin-top: calc(var(--space-2) - var(--space-12));
+  margin-bottom: var(--space-3);
   overflow: hidden;
   pointer-events: none;
+}
+@media (min-width: 640px) {
+  .gb-layer {
+    margin-top: calc(var(--space-2) - var(--space-16));
+  }
 }
 .gb-nick {
   margin-right: var(--space-2);
@@ -226,17 +235,19 @@ onBeforeUnmount(() => {
 /* 小按鈕放右上角;這是彈幕層裡唯一接收點擊的東西 */
 .gb-pause {
   position: absolute;
-  top: var(--space-2);
+  top: var(--space-1);
   right: var(--space-2);
+  z-index: 1;
   pointer-events: auto;
   color: var(--color-gray-600);
+  background-color: color-mix(in srgb, var(--color-gray-0) 75%, transparent);
 }
 
-/* ---- 靜態清單(動畫關閉時):放在 hero 文字下方 ---- */
+/* ---- 靜態清單(動畫關閉時):同一個位置,不吃 padding、高度由內容決定 ---- */
 .gb-layer.is-static {
-  position: static;
+  height: auto;
   max-width: var(--container-max);
-  margin: var(--space-4) auto 0;
+  margin: 0 auto var(--space-4);
   padding: 0 var(--space-4);
   overflow: visible;
   pointer-events: auto;
