@@ -199,7 +199,8 @@ export function useChat(options: UseChatOptions) {
       waiting: waitingFor({
         hasProgress: hasProgress.value, gotMessage: gotMessage.value, stage: stage.value, idleMs, etaSec, courseTool,
         queueAhead: queueAhead.value,
-        queueLeftSec: queueLeftSec(queueDue, startedAt + elapsedMs.value),
+        // elapsedMs 只是讓這裡每秒重算;剩幾秒用當下時間,不會多算最多 1 秒
+        queueLeftSec: queueLeftSec(queueDue, Date.now()),
       }),
     });
   });
