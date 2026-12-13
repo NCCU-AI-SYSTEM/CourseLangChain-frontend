@@ -36,7 +36,7 @@ const busy = ref<GuestbookItem["id"] | null>(null);
 const error = ref("");
 
 function fail(e: unknown) {
-  if (e instanceof AdminError && (e.status === 403 || e.status === 429)) emit("auth", e.message);
+  if (e instanceof AdminError && e.status === 403) emit("auth", e.message);
   else if (e instanceof AdminError && e.status === 404) error.value = "留言板沒有開，或找不到這則留言。";
   else error.value = e instanceof Error ? e.message : "讀取失敗。";
 }

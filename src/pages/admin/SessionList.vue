@@ -62,7 +62,7 @@ async function load() {
     days.value = body.days;
     enabled.value = body.enabled;
   } catch (e) {
-    if (e instanceof AdminError && (e.status === 403 || e.status === 429)) emit("auth", e.message);
+    if (e instanceof AdminError && e.status === 403) emit("auth", e.message);
     else error.value = e instanceof Error ? e.message : "讀取失敗。";
   } finally {
     loading.value = false;

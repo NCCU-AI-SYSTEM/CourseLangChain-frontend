@@ -78,7 +78,7 @@ const markdownPlugins = [
   (md: MarkdownIt) => {
     md.disable("image");
     const validate = md.validateLink.bind(md);
-    md.validateLink = (url: string) => validate(url) && /^(https?:|#|\/)/i.test(url.trim());
+    md.validateLink = (url: string) => validate(url) && /^(https?:\/\/|#|\/(?![\/\\]))/i.test(url.trim());
     const render = md.renderer.rules.link_open ?? ((tokens, idx, opts, _env, self) => self.renderToken(tokens, idx, opts));
     md.renderer.rules.link_open = (tokens, idx, opts, env, self) => {
       tokens[idx].attrSet("target", "_blank");
@@ -96,10 +96,10 @@ onMounted(async () => {
   loading.value = true;
   try {
     const q = new URLSearchParams({ date: props.row.day });
-    const body = await adminFetch<{ turns: Turn[] }>(`/api/admin/sessions/${props.row.assistant}/${props.row.session}?${q}`);
+    const body = await adminFetch<{ turns: Turn[] }>(`/api/admin/sessions/${encodeURIComponent(props.row.assistant)}/${encodeURIComponent(props.row.session)}?${q}`);
     turns.value = body.turns;
   } catch (e) {
-    if (e instanceof AdminError && (e.status === 403 || e.status === 429)) emit("auth", e.message);
+    if (e instanceof AdminError && e.status === 403) emit("auth", e.message);
     else error.value = e instanceof Error ? e.message : "讀取失敗。";
   } finally {
     loading.value = false;
