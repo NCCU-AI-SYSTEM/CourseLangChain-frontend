@@ -9,6 +9,8 @@ import {
   parseSearch,
   pickPhase,
   QUEUE_STARTED_TEXT,
+  queueDeadline,
+  queueLeftSec,
   queueText,
   waitingFor,
   type ProgressStage,
@@ -87,6 +89,8 @@ export function useChat(options: UseChatOptions) {
   let courseTool = false;
   // 排隊中:前面還有幾人(後端 queue 事件);沒在排隊是 null。輪到時清掉
   const queueAhead = ref<number | null>(null);
+  // 預計輪到的時間點(毫秒),只提前不延後;沒有預估是 null
+  let queueDue: number | null = null;
   // 上一則訊息的時間(任何 type 都算;keepalive 不算,它不進 onmessage);太久沒有新訊息時 phase 改成輪播等待語
   const lastEventAt = ref(Date.now());
   // 收過 progress 就不再用舊的 status 句(同一個工具兩邊都會送,疊在一起是重複的)
@@ -195,6 +199,7 @@ export function useChat(options: UseChatOptions) {
       waiting: waitingFor({
         hasProgress: hasProgress.value, gotMessage: gotMessage.value, stage: stage.value, idleMs, etaSec, courseTool,
         queueAhead: queueAhead.value,
+        queueLeftSec: queueLeftSec(queueDue, startedAt + elapsedMs.value),
       }),
     });
   });
@@ -279,12 +284,13 @@ export function useChat(options: UseChatOptions) {
         if (q?.started) {
           if (queueAhead.value !== null) {
             queueAhead.value = null;
-            etaSec = null;
+            queueDue = null;
             pushThought("received", QUEUE_STARTED_TEXT);
           }
         } else if (q) {
-          etaSec = q.etaSec;
-          if (queueAhead.value !== q.ahead) pushThought("queued", queueText(q.ahead, q.etaSec));
+          const now = Date.now();
+          queueDue = queueDeadline(queueDue, now, q.etaSec);
+          if (queueAhead.value !== q.ahead) pushThought("queued", queueText(q.ahead, queueLeftSec(queueDue, now)));
           else stage.value = "queued";
           queueAhead.value = q.ahead;
         }

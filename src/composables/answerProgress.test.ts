@@ -11,6 +11,8 @@ import {
   parseProgress,
   parseQueue,
   parseSearch,
+  queueDeadline,
+  queueLeftSec,
   queueText,
   pickPhase,
   rankText,
@@ -137,11 +139,21 @@ console.log("[排隊]");
   check(parseQueue({ type: "queue", ahead: "2" }) === null, "人數不是數字不顯示");
   check(queueText(2, 45) === "前面還有 2 人，約 45 秒", "人數與秒數");
   check(queueText(1, null) === "前面還有 1 人，請稍候…", "沒有秒數");
-  check(queueText(1, 45, 7000) === "前面還有 1 人，約 40 秒", "秒數倒數，10 秒以上取 5 的倍數");
-  check(queueText(1, 12, 5000) === "前面還有 1 人，約 7 秒", "10 秒以下照實倒數");
-  check(queueText(1, 12, 13000) === "前面還有 1 人，快輪到你了…", "倒數完");
-  const base = { hasProgress: false, gotMessage: true, idleMs: 0, etaSec: 30, courseTool: false };
-  check(waitingFor({ ...base, stage: "queued", queueAhead: 3 }) === "前面還有 3 人，約 30 秒", "排隊中狀態列馬上顯示，不等閒置");
+  check(queueText(1, 38) === "前面還有 1 人，約 40 秒", "10 秒以上取 5 的倍數");
+  check(queueText(1, 7) === "前面還有 1 人，約 7 秒", "10 秒以下照實");
+  check(queueText(1, 0) === "前面還有 1 人，快輪到你了…" && queueText(1, -3) === "前面還有 1 人，快輪到你了…", "數到 0 改說快輪到了");
+  // 只減不增:第一次 30 秒;15 秒後重送 20 秒(比剩下的 15 秒長)不倒退;再重送 5 秒就提前
+  let due = queueDeadline(null, 0, 30);
+  check(queueLeftSec(due, 15000) === 15, "倒數");
+  due = queueDeadline(due, 15000, 20);
+  check(queueLeftSec(due, 15000) === 15, "新預估較長時不倒退");
+  due = queueDeadline(due, 16000, 5);
+  check(queueLeftSec(due, 16000) === 5, "新預估較短時提前");
+  check(queueDeadline(due, 17000, null) === due, "沒有預估時維持原本的倒數");
+  check(queueLeftSec(null, 0) === null, "從沒有預估是 null");
+  check(queueLeftSec(queueDeadline(null, 0, 10), 12000)! <= 0, "超過時間不會變回正數");
+  const base = { hasProgress: false, gotMessage: true, idleMs: 0, etaSec: null, courseTool: false };
+  check(waitingFor({ ...base, stage: "queued", queueAhead: 3, queueLeftSec: 30 }) === "前面還有 3 人，約 30 秒", "排隊中狀態列馬上顯示，不等閒置");
   check(waitingFor({ ...base, stage: "received", queueAhead: null }) === "", "輪到之後回到原本的邏輯");
 }
 
