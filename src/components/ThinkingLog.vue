@@ -9,7 +9,10 @@
     <ol v-if="isOpen" class="tl-lines">
       <li v-for="(line, i) in lines" :key="line.id" class="tl-line" :class="{ 'is-current': running && i === lines.length - 1 }">
         <span class="tl-dot" aria-hidden="true"></span>
-        <p v-if="line.kind === 'text'" class="tl-text">{{ line.text }}</p>
+        <!-- note 是模型自己寫的中間文字:標成思考中,看得出不是最終答案 -->
+        <p v-if="line.kind === 'text'" class="tl-text" :class="{ 'is-note': line.stage === 'note' }">
+          <span v-if="line.stage === 'note'" class="tl-tag">思考中</span>{{ line.text }}
+        </p>
 
         <div v-else class="tl-search">
           <p class="tl-text">課程檢索的篩選過程</p>
@@ -126,6 +129,18 @@ const toggle = () => {
 .tl-text {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.tl-text.is-note {
+  font-style: italic;
+}
+.tl-tag {
+  margin-right: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background-color: var(--color-primary-50);
+  color: var(--color-primary-text);
+  font-size: var(--text-xs);
+  font-style: normal;
 }
 .tl-search {
   display: flex;
