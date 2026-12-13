@@ -50,6 +50,7 @@ const baseState = () => ({
   elapsedText: "3s",
   markdownPlugins: [],
   thoughts: [] as unknown[],
+  lastThoughtText: null as string | null,
 });
 type State = ReturnType<typeof baseState>;
 

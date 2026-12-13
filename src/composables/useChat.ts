@@ -5,7 +5,8 @@ import {
   createTimer,
   parseProgress,
   parseSearch,
-  waitingText,
+  pickPhase,
+  waitingFor,
   type ProgressStage,
   type ThoughtLine,
 } from "./answerProgress";
@@ -79,10 +80,12 @@ export function useChat(options: UseChatOptions) {
   const thoughts = ref<ThoughtLine[]>([{ id: nextId(), kind: "text", stage: "connecting", text: CONNECT_TEXT.connecting }]);
   const stage = ref<ProgressStage>("connecting");
   let etaSec: number | null = null;
-  // 上一個「看得見的」事件的時間;太久沒有新事件時 phase 改成輪播等待語(keepalive 不算,它不進 onmessage)
+  let courseTool = false;
+  // 上一則訊息的時間(任何 type 都算;keepalive 不算,它不進 onmessage);太久沒有新訊息時 phase 改成輪播等待語
   const lastEventAt = ref(Date.now());
   // 收過 progress 就不再用舊的 status 句(同一個工具兩邊都會送,疊在一起是重複的)
-  let hasProgress = false;
+  const hasProgress = ref(false);
+  const gotMessage = ref(false);
   const pushThought = (st: ProgressStage, text: string) => {
     stage.value = st;
     lastEventAt.value = Date.now();
@@ -164,22 +167,27 @@ export function useChat(options: UseChatOptions) {
   });
 
   /** 現在在做什麼。開始吐字就是整理回覆;否則看清單最後一項(跑到一半的區塊優先),再退回舊的 status 句。 */
-  const phase = computed(() => {
-    if (output.value.length) return "正在整理回覆…";
-    const last = timeline.value[timeline.value.length - 1];
-    if (last && last.type === "group" && last.phase === "start") return `${VERB_LABEL[last.verb] ?? last.verb}：${last.title}`;
-    // 等待語只用在連線階段與送 progress 的後端;政大 AI 助手的後端用 step/status,它的清單自己會動。
-    // 現在時間用 startedAt + elapsedMs(每秒更新一次),輪播才會跟著重算
-    if (hasProgress || stage.value === "connecting") {
-      const idle = Math.max(0, startedAt + elapsedMs.value - lastEventAt.value);
-      const waiting = waitingText(stage.value, idle, etaSec);
-      if (waiting) return waiting;
+  // 最新一句真的進度(不含等待語),給螢幕報讀器:倒數與輪播不念
+  const lastThoughtText = computed(() => {
+    for (let i = thoughts.value.length - 1; i >= 0; i--) {
+      const t = thoughts.value[i];
+      if (t.kind === "text") return t.text;
     }
-    if (last && last.type === "note") return last.text;
-    if (statusText.value) return statusText.value;
-    const thought = thoughts.value[thoughts.value.length - 1];
-    if (thought && thought.kind === "text") return thought.text;
-    return "思考中…";
+    return null;
+  });
+
+  const phase = computed(() => {
+    const last = timeline.value[timeline.value.length - 1];
+    // 現在時間用 startedAt + elapsedMs(每秒更新一次),輪播才會跟著重算
+    const idleMs = Math.max(0, startedAt + elapsedMs.value - lastEventAt.value);
+    return pickPhase({
+      answering: output.value.length > 0,
+      runningGroup: last && last.type === "group" && last.phase === "start" ? `${VERB_LABEL[last.verb] ?? last.verb}：${last.title}` : null,
+      lastNote: last && last.type === "note" ? last.text : null,
+      statusText: statusText.value,
+      lastThought: lastThoughtText.value,
+      waiting: waitingFor({ hasProgress: hasProgress.value, gotMessage: gotMessage.value, stage: stage.value, idleMs, etaSec, courseTool }),
+    });
   });
 
   // 用 URLSearchParams 組 query:問題裡的 &、#、+、空白都會被正確編碼
@@ -228,6 +236,8 @@ export function useChat(options: UseChatOptions) {
     if (!value) return;
     const payload = JSON.parse(value);
     timer.mark("firstEventMs");
+    gotMessage.value = true;
+    lastEventAt.value = Date.now();
     // 側通道事件一律帶 type 且沒有 data 欄位。不認得的 type 必須在這裡就 return:
     // 否則 payload.data 是 undefined,會被下面的 += 串成字面上的 "undefined"。
     if (payload.type) {
@@ -240,23 +250,23 @@ export function useChat(options: UseChatOptions) {
           timer.mark("firstProgressMs");
           statusLog.value.push(payload.text);
         }
-        if (!hasProgress) {
+        if (!hasProgress.value) {
           statusText.value = payload.text ?? "";
           if (payload.text) pushNote(payload.text);
         }
       } else if (payload.type === "progress") {
         const p = parseProgress(payload);
         if (p) {
-          hasProgress = true;
+          hasProgress.value = true;
           timer.mark("firstProgressMs");
           etaSec = p.stage === "warming" ? p.etaSec : null;
+          courseTool = p.course;
           pushThought(p.stage, p.text);
           pushNote(p.text);
         }
       } else if (payload.type === "search") {
         const search = parseSearch(payload);
         if (search) {
-          lastEventAt.value = Date.now();
           thoughts.value.push({ id: nextId(), kind: "search", search });
         }
       } else if (payload.type === "meta") {
@@ -352,6 +362,7 @@ export function useChat(options: UseChatOptions) {
     statusText,
     statusLog,
     thoughts,
+    lastThoughtText,
     timeline,
     meta,
     sources,

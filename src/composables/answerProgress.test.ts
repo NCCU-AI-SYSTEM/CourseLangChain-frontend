@@ -9,9 +9,11 @@ import {
   IDLE_AFTER_MS,
   parseProgress,
   parseSearch,
+  pickPhase,
   rankText,
   relaxedText,
   ROTATE_MS,
+  waitingFor,
   waitingText,
 } from "./answerProgress";
 
@@ -72,12 +74,36 @@ check(waitingText("thinking", IDLE_AFTER_MS - 1) === "", "還沒等太久:不輪
   const b = waitingText("thinking", IDLE_AFTER_MS + ROTATE_MS);
   check(a !== "" && b !== "" && a !== b, "等太久:每隔一段時間換一句");
 }
-check(waitingText("tool", IDLE_AFTER_MS).includes("課程"), "查資料階段才說在翻課程資料");
+check(waitingText("tool", IDLE_AFTER_MS, null, true).includes("課程"), "課程工具執行中才說在翻課程資料");
+check(!waitingText("tool", IDLE_AFTER_MS, null, false).includes("課程"), "其他工具(Moodle 等)用中性句");
+check(parseProgress({ stage: "tool", text: "x", course: true })?.course === true, "progress 的 course 旗標");
 check(!waitingText("thinking", IDLE_AFTER_MS).includes("課程手冊"), "思考階段不說在翻課程手冊");
 check(waitingText("warming", 0, 15) === "正在喚醒模型，大約還要 15 秒…", "喚醒模型:倒數");
 check(waitingText("warming", 5200, 15) === "正在喚醒模型，大約還要 10 秒…", "喚醒模型:倒數到 10 秒");
-check(waitingText("warming", 16000, 15) === "模型快醒了，再等一下…", "倒數完:改說快醒了");
+check(waitingText("warming", 16000, 15) === "模型載入或思考中，請稍候…", "倒數完:不宣稱是哪一種");
 check(waitingText("connecting", IDLE_AFTER_MS).startsWith("伺服器"), "連線階段的等待語");
+
+console.log("[狀態列選句:三種後端]");
+{
+  const base = { answering: false, runningGroup: null, lastNote: null, statusText: "", lastThought: null, waiting: "" };
+  const w = { hasProgress: false, gotMessage: false, stage: "connecting" as const, idleMs: 0, etaSec: null, courseTool: false };
+  // 送出後還沒有任何訊息
+  check(pickPhase({ ...base, lastThought: "正在連線至伺服器…" }) === "正在連線至伺服器…", "連線中:顯示連線句");
+  check(waitingFor({ ...w, idleMs: IDLE_AFTER_MS }).startsWith("伺服器"), "連線太久:輪播連線等待語");
+  // 新版選課助理:progress
+  const tool = { ...w, hasProgress: true, gotMessage: true, stage: "tool" as const, courseTool: true };
+  check(waitingFor({ ...tool, idleMs: 1000 }) === "", "新後端:剛有進度不輪播");
+  check(pickPhase({ ...base, lastNote: "準備查詢課程…", waiting: waitingFor({ ...tool, idleMs: IDLE_AFTER_MS }) }) === "正在翻課程手冊…",
+    "新後端:太久沒事件就輪播");
+  // 舊版選課助理:只有 meta 與 status
+  const old = { ...w, gotMessage: true, stage: "received" as const, idleMs: 60000 };
+  check(waitingFor(old) === "", "舊後端:不輪播");
+  check(pickPhase({ ...base, lastNote: "正在查詢課程…", statusText: "正在查詢課程…" }) === "正在查詢課程…", "舊後端:顯示 status 句");
+  // 政大 AI 助手:step/status,meta 晚到或沒來,stage 停在 connecting
+  check(waitingFor({ ...w, gotMessage: true, idleMs: 60000 }) === "", "AI 助手:收過訊息後就不輪播連線等待語(meta 沒來也一樣)");
+  check(pickPhase({ ...base, runningGroup: "搜尋資料庫：獎學金", waiting: "x" }) === "搜尋資料庫：獎學金", "AI 助手:跑到一半的區塊優先");
+  check(pickPhase({ ...base, answering: true, waiting: "x" }) === "正在整理回覆…", "出字之後:整理回覆");
+}
 
 console.log("[計時]");
 {

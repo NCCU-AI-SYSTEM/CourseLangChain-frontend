@@ -25,7 +25,9 @@
           </template>
           <template v-else>
             <span class="loading loading-spinner loading-xs" aria-hidden="true"></span>
-            <span aria-live="polite">{{ phase }}</span>
+            <!-- 畫面上的句子會倒數、輪播;報讀器只念真的新進度 -->
+            <span aria-hidden="true">{{ phase }}</span>
+            <span class="sr-only" aria-live="polite">{{ lastThoughtText ?? phase }}</span>
             <span>· {{ elapsedText }}</span>
           </template>
         </p>
@@ -144,6 +146,7 @@ const {
   elapsedText,
   phase,
   thoughts,
+  lastThoughtText,
   close,
 } = useChat({
   input: props.input,

@@ -41,10 +41,12 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const count = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
 
 /** progress 事件 → {stage, text, etaSec};格式不對回 null(不顯示,也不讓串流壞掉) */
-export function parseProgress(p: any): { stage: ProgressStage; text: string; etaSec: number | null } | null {
+export function parseProgress(
+  p: any
+): { stage: ProgressStage; text: string; etaSec: number | null; course: boolean } | null {
   const text = str(p?.text).trim();
   if (!text || !STAGES.has(p?.stage)) return null;
-  return { stage: p.stage as ProgressStage, text, etaSec: count(p?.eta_sec) };
+  return { stage: p.stage as ProgressStage, text, etaSec: count(p?.eta_sec), course: p?.course === true };
 }
 
 /** search 事件 → SearchTrace;欄位缺漏的項目略過,整個沒有內容回 null */
@@ -89,31 +91,80 @@ export function relaxedText(trace: SearchTrace): string {
 export const IDLE_AFTER_MS = 6000;
 export const ROTATE_MS = 4000;
 
-/** 依目前階段挑句子:只說真的在進行的事(查資料的階段才說在翻課程資料) */
+/** 依目前階段挑句子:只說真的在進行的事(課程工具執行中才說在翻課程資料) */
 const WAITING: Record<ProgressStage, string[]> = {
   connecting: ["伺服器還在回應，請稍候…", "連線比平常慢一點，再等一下…"],
   received: ["正在準備回答…", "還在準備，請稍候…"],
-  warming: ["模型快醒了，再等一下…"],
+  // 倒數完不知道是還在載入還是已經在想,兩個都說
+  warming: ["模型載入或思考中，請稍候…"],
   thinking: ["模型還在思考…", "這題想得比較久，再等一下…", "還在組織答案的方向…"],
   note: ["模型還在思考…", "這題想得比較久，再等一下…"],
-  tool: ["正在翻課程手冊…", "還在比對課程資料…", "資料有點多，再等一下…"],
+  tool: ["工具還在執行，請稍候…", "還在等資料回來…"],
   tool_done: ["正在看剛拿到的資料…", "模型還在思考…", "這題想得比較久，再等一下…"],
 };
+const COURSE_TOOL_WAITING = ["正在翻課程手冊…", "還在比對課程資料…", "資料有點多，再等一下…"];
 
 /**
  * 太久沒有新事件時要顯示的句子;還不用輪播時回 ""。
- * 喚醒模型時先倒數,倒數完才輪播。
+ * 喚醒模型時先倒數,倒數完才輪播。courseTool:執行中的是課程工具(後端 progress 的 course)。
  */
-export function waitingText(stage: ProgressStage, idleMs: number, etaSec: number | null = null): string {
+export function waitingText(stage: ProgressStage, idleMs: number, etaSec: number | null = null, courseTool = false): string {
   if (stage === "warming" && etaSec) {
     const left = etaSec - Math.floor(idleMs / 1000);
     if (left > 0) return `正在喚醒模型，大約還要 ${left} 秒…`;
   } else if (idleMs < IDLE_AFTER_MS) {
     return "";
   }
-  const lines = WAITING[stage];
+  const lines = stage === "tool" && courseTool ? COURSE_TOOL_WAITING : WAITING[stage];
   const i = Math.floor(Math.max(0, idleMs - IDLE_AFTER_MS) / ROTATE_MS) % lines.length;
   return lines[i];
+}
+
+// --- 狀態列選句 ----------------------------------------------------------------
+export interface PhaseInput {
+  /** 已經開始出答案字 */
+  answering: boolean;
+  /** 政大 AI 助手:跑到一半的動作區塊(已組好的「動詞：標題」),沒有是 null */
+  runningGroup: string | null;
+  /** 進度清單最後一行說明(status 或 progress 都會進來),沒有是 null */
+  lastNote: string | null;
+  statusText: string;
+  /** 思考記錄最後一行文字(連線階段的句子也在裡面),沒有是 null */
+  lastThought: string | null;
+  /** waitingFor 的結果 */
+  waiting: string;
+}
+
+/** 狀態列那一句 */
+export function pickPhase(s: PhaseInput): string {
+  if (s.answering) return "正在整理回覆…";
+  if (s.runningGroup) return s.runningGroup;
+  if (s.waiting) return s.waiting;
+  if (s.lastNote) return s.lastNote;
+  if (s.statusText) return s.statusText;
+  if (s.lastThought) return s.lastThought;
+  return "思考中…";
+}
+
+export interface WaitingInput {
+  /** 收過 progress 事件(新版選課助理後端) */
+  hasProgress: boolean;
+  /** 收過任何一則訊息(任何後端) */
+  gotMessage: boolean;
+  stage: ProgressStage;
+  idleMs: number;
+  etaSec: number | null;
+  courseTool: boolean;
+}
+
+/**
+ * 等待語只用在兩種情況:還沒收到任何訊息(連線階段),或後端送 progress。
+ * 舊後端與政大 AI 助手的後端(step/status)不輪播,它們的清單自己會動,蓋掉會誤導。
+ */
+export function waitingFor(w: WaitingInput): string {
+  if (w.hasProgress) return waitingText(w.stage, w.idleMs, w.etaSec, w.courseTool);
+  if (!w.gotMessage && w.stage === "connecting") return waitingText("connecting", w.idleMs);
+  return "";
 }
 
 // --- 計時 --------------------------------------------------------------------
