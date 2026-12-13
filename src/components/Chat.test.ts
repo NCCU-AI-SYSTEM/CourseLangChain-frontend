@@ -49,6 +49,8 @@ const baseState = () => ({
   startedAtText: "10:00:00",
   elapsedText: "3s",
   markdownPlugins: [],
+  thoughts: [] as unknown[],
+  lastThoughtText: null as string | null,
 });
 type State = ReturnType<typeof baseState>;
 
@@ -77,6 +79,7 @@ async function render(overrides: Partial<State>): Promise<string> {
   );
   app.component("CourseCandidates", { render: () => h("div", { class: "candidates-stub" }) });
   app.component("SchedulePlans", { render: () => h("div", { class: "plans-stub" }) });
+  app.component("ThinkingLog", { props: ["lines", "running", "answering"], render: () => h("div", { class: "thinking-stub" }) });
   return renderToString(app, {});
 }
 
@@ -111,6 +114,10 @@ console.log("[其他狀態照舊]");
 check((await render({})).includes("ui-skeleton"), "生成中還沒有字:骨架");
 check((await render({ finished: true, aborted: true })).includes("已停止生成"), "停止:已停止生成");
 check((await render({ finished: true, errorMessage: "連線中斷,無法取得回覆。" })).includes("ui-alert-danger"), "出錯:錯誤區塊");
+
+console.log("[回答過程]");
+check((await render({})).includes("thinking-stub"), "生成中:有思考記錄");
+check((await render({ output: "答案", finished: true })).includes("thinking-stub"), "答完:思考記錄還在(收合由元件決定)");
 
 console.log(`\n結果:${pass} passed, ${fail} failed`);
 if (fail) throw new Error(`${fail} 項失敗`);

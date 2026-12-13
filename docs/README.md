@@ -152,6 +152,13 @@ SSE 的訊息格式：`{"data": "文字"}` 是回答，`{"data": "SPECIAL_END_TO
 `{"type": "status" | "courses" | "plans", …}` 是側通道，分別是進度提示、候選課程、排課方案。
 第一個事件是 `{"type": "meta", "request_id": …}`；出錯時的事件是 `{"data": 給使用者的訊息, "error": 例外類別, "request_id": …}`。
 
+回答過程：`{"type": "progress", "stage", "text"}` 是一句目前在做什麼（喚醒模型、思考、準備呼叫哪個工具、拿到什麼結果），
+`{"type": "search", "conditions", "funnel", "relaxed", "rank", "shown"}` 是一次課程檢索的篩選過程，格式定義在後端 `main.py`。
+`src/composables/answerProgress.ts` 解析這兩種事件，`ThinkingLog.vue` 畫在選課助理的狀態列下方：送出當下先顯示連線中，
+收到 meta 顯示後端已收到請求，回答出字後自動收合。6 秒沒有新事件時狀態列輪播等待語（依目前階段挑句子，課程工具執行中才說在翻課程資料），喚醒模型時改成倒數；只在連線階段與送 progress 的後端輪播，政大 AI 助手不受影響。報讀器只念真的新進度，不念倒數與輪播。
+收過 progress 之後就不再用舊的 status 句。每一題結束時在 console 印一行 `[answer-timing]`：送出到第一個後端事件、
+第一句進度、第一個答案字與總時間的毫秒數，加上 request id，不含問題原文。
+
 錯誤編號：出錯時畫面顯示 request id 的前 8 碼，可以複製完整編號，維運用它在 log 與 GlitchTip 找同一個請求。
 一般 API 的伺服器錯誤（5xx）由 `src/main.ts` 的 axios 攔截器把編號接在錯誤訊息後面（`src/utils/requestId.ts`）。
 
