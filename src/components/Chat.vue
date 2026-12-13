@@ -12,7 +12,7 @@
         <!--
           等待狀態列。CPU-only 一題要數分鐘,只有 loading 動畫的話使用者無從判斷
           是還在跑還是當掉了,所以這裡同時給「在做什麼」與「跑了多久」。
-          文字來自後端的 status 事件(人話,不含工具名)。
+          文字來自後端的 progress 事件(人話,不含工具名),太久沒有新事件時輪播等待語。
         -->
         <p class="turn-status">
           <template v-if="finished && errorMessage">
@@ -29,6 +29,9 @@
             <span>· {{ elapsedText }}</span>
           </template>
         </p>
+
+        <!-- 回答過程:連線、喚醒模型、思考、工具與結果、課程檢索每一關剩幾門(後端的 progress / search 事件) -->
+        <ThinkingLog :lines="thoughts" :running="!finished" :answering="output.length > 0" />
 
         <div class="answer-card" :class="{ 'is-error': outputError }">
           <div v-if="aborted" class="flex flex-wrap items-center gap-3">
@@ -104,6 +107,7 @@ import VueMarkdown from "vue-markdown-render";
 import type MarkdownIt from "markdown-it";
 import CourseCandidates from "./CourseCandidates.vue";
 import SchedulePlans from "./SchedulePlans.vue";
+import ThinkingLog from "./ThinkingLog.vue";
 import { ref } from "vue";
 import { useChat } from "../composables/useChat";
 import { shortRequestId } from "../utils/requestId";
@@ -139,6 +143,7 @@ const {
   startedAtText,
   elapsedText,
   phase,
+  thoughts,
   close,
 } = useChat({
   input: props.input,

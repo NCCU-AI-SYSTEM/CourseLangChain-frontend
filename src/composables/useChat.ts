@@ -1,5 +1,14 @@
 import { computed, onUnmounted, ref } from "vue";
 import { validRequestId } from "../utils/requestId";
+import {
+  CONNECT_TEXT,
+  createTimer,
+  parseProgress,
+  parseSearch,
+  waitingText,
+  type ProgressStage,
+  type ThoughtLine,
+} from "./answerProgress";
 
 export interface UseChatOptions {
   input: string;
@@ -63,6 +72,24 @@ export function useChat(options: UseChatOptions) {
   const validationNote = ref("");
   let seq = 0;
   const nextId = () => `n${++seq}`;
+
+  // --- 回答過程(選課助理)-------------------------------------------------
+  // 連線階段的句子 + 後端 progress / search 事件,依到達順序排,給 Chat.vue 的思考記錄。
+  // 第一行在送出當下就有,不等後端。
+  const thoughts = ref<ThoughtLine[]>([{ id: nextId(), kind: "text", stage: "connecting", text: CONNECT_TEXT.connecting }]);
+  const stage = ref<ProgressStage>("connecting");
+  let etaSec: number | null = null;
+  // 上一個「看得見的」事件的時間;太久沒有新事件時 phase 改成輪播等待語(keepalive 不算,它不進 onmessage)
+  const lastEventAt = ref(Date.now());
+  // 收過 progress 就不再用舊的 status 句(同一個工具兩邊都會送,疊在一起是重複的)
+  let hasProgress = false;
+  const pushThought = (st: ProgressStage, text: string) => {
+    stage.value = st;
+    lastEventAt.value = Date.now();
+    thoughts.value.push({ id: nextId(), kind: "text", stage: st, text });
+  };
+  // 量測:送出到第一個後端事件、第一句進度、第一個答案字,答完時印在 console
+  const timer = createTimer(() => performance.now());
 
   const pushNote = (text: string) => {
     const last = timeline.value[timeline.value.length - 1];
@@ -141,8 +168,17 @@ export function useChat(options: UseChatOptions) {
     if (output.value.length) return "正在整理回覆…";
     const last = timeline.value[timeline.value.length - 1];
     if (last && last.type === "group" && last.phase === "start") return `${VERB_LABEL[last.verb] ?? last.verb}：${last.title}`;
+    // 等待語只用在連線階段與送 progress 的後端;政大 AI 助手的後端用 step/status,它的清單自己會動。
+    // 現在時間用 startedAt + elapsedMs(每秒更新一次),輪播才會跟著重算
+    if (hasProgress || stage.value === "connecting") {
+      const idle = Math.max(0, startedAt + elapsedMs.value - lastEventAt.value);
+      const waiting = waitingText(stage.value, idle, etaSec);
+      if (waiting) return waiting;
+    }
     if (last && last.type === "note") return last.text;
     if (statusText.value) return statusText.value;
+    const thought = thoughts.value[thoughts.value.length - 1];
+    if (thought && thought.kind === "text") return thought.text;
     return "思考中…";
   });
 
@@ -174,6 +210,9 @@ export function useChat(options: UseChatOptions) {
     canStop.value = false;
     finished.value = true;
     stopTicker();
+    timer.mark("totalMs");
+    // 不含問題原文;request id 讓維運對得上後端 log 的同一題
+    console.info("[answer-timing]", { ...timer.timing, ended, requestId: requestId.value });
     if (!output.value && !errorMessage.value) aborted.value = true;
     // 一律通知呼叫端。按下停止時 output 還是空的,也要 emit,
     // 否則呼叫端的 chatting 停在 true,輸入框再也解不開。
@@ -188,6 +227,7 @@ export function useChat(options: UseChatOptions) {
   const handleMessage = (value: string) => {
     if (!value) return;
     const payload = JSON.parse(value);
+    timer.mark("firstEventMs");
     // 側通道事件一律帶 type 且沒有 data 欄位。不認得的 type 必須在這裡就 return:
     // 否則 payload.data 是 undefined,會被下面的 += 串成字面上的 "undefined"。
     if (payload.type) {
@@ -196,14 +236,33 @@ export function useChat(options: UseChatOptions) {
       } else if (payload.type === "plans") {
         plans.value = payload.plans ?? [];
       } else if (payload.type === "status") {
-        statusText.value = payload.text ?? "";
         if (payload.text) {
+          timer.mark("firstProgressMs");
           statusLog.value.push(payload.text);
-          pushNote(payload.text);
+        }
+        if (!hasProgress) {
+          statusText.value = payload.text ?? "";
+          if (payload.text) pushNote(payload.text);
+        }
+      } else if (payload.type === "progress") {
+        const p = parseProgress(payload);
+        if (p) {
+          hasProgress = true;
+          timer.mark("firstProgressMs");
+          etaSec = p.stage === "warming" ? p.etaSec : null;
+          pushThought(p.stage, p.text);
+          pushNote(p.text);
+        }
+      } else if (payload.type === "search") {
+        const search = parseSearch(payload);
+        if (search) {
+          lastEventAt.value = Date.now();
+          thoughts.value.push({ id: nextId(), kind: "search", search });
         }
       } else if (payload.type === "meta") {
         // 兩個後端都送 meta:選課助理只帶 request_id,政大 AI 助手帶查現場的狀態
         if (validRequestId(payload.request_id)) requestId.value = payload.request_id;
+        if (stage.value === "connecting") pushThought("received", CONNECT_TEXT.received);
         meta.value = { live: !!payload.live, liveAvailable: payload.live_available !== false, snapshotDate: payload.snapshot_date ?? "" };
       } else if (payload.type === "step") {
         applyStep(payload);
@@ -247,6 +306,7 @@ export function useChat(options: UseChatOptions) {
       close();
     } else {
       // 開始吐字 = 上一個工具跑完了,狀態句該退場
+      timer.mark("firstTokenMs");
       statusText.value = "";
       slowNotice.value = ""; // 等待提示只在還沒有答案時有意義
       output.value += token;
@@ -256,6 +316,10 @@ export function useChat(options: UseChatOptions) {
   es = new EventSource(`${endpoint}?${query}`);
   es.onopen = () => {
     canStop.value = true;
+    if (stage.value === "connecting") {
+      lastEventAt.value = Date.now();
+      thoughts.value.push({ id: nextId(), kind: "text", stage: "connecting", text: CONNECT_TEXT.open });
+    }
   };
   es.onmessage = (e) => handleMessage(e.data);
   es.onerror = (err) => {
@@ -287,6 +351,7 @@ export function useChat(options: UseChatOptions) {
     plans,
     statusText,
     statusLog,
+    thoughts,
     timeline,
     meta,
     sources,
