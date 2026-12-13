@@ -145,6 +145,7 @@ src/
 | `POST /api/preference/optimize` | 建議排序；同上 |
 | `/api/profile` | 成績單 |
 | `/api/moodle` | Moodle 登入狀態 |
+| `POST /api/warmup` | 進頁面時預熱 Brain 模型（立刻回 202，不等載入） |
 
 `VoiceInput.vue` 另外會呼叫 `POST /api/upload`，但這個元件沒有掛載，後端也沒有這個路由。
 
@@ -158,6 +159,8 @@ SSE 的訊息格式：`{"data": "文字"}` 是回答，`{"data": "SPECIAL_END_TO
 收到 meta 顯示後端已收到請求，回答出字後自動收合。6 秒沒有新事件時狀態列輪播等待語（依目前階段挑句子，課程工具執行中才說在翻課程資料），喚醒模型時改成倒數；只在連線階段與送 progress 的後端輪播，政大 AI 助手不受影響。報讀器只念真的新進度，不念倒數與輪播。
 收過 progress 之後就不再用舊的 status 句。模型自己寫的中間文字（stage `note`）標成「思考中」，看得出不是最終答案。每一題結束時在 console 印一行 `[answer-timing]`：送出到第一個後端事件、
 第一句進度、第一個答案字與總時間的毫秒數，加上 request id，不含問題原文。
+
+開頁預熱：進入選課助理頁時（`ScheduleApp.vue` 的 onActivated）呼叫 `POST /api/warmup`，後端回 accepted 或 already 才記在 sessionStorage（`src/composables/warmup.ts`），忙碌、節流或失敗都留到下次回到頁面再試，失敗不提示。後端只在模型沒載入時載入它，另有全域 60 秒一次的限制。
 
 錯誤編號：出錯時畫面顯示 request id 的前 8 碼，可以複製完整編號，維運用它在 log 與 GlitchTip 找同一個請求。
 一般 API 的伺服器錯誤（5xx）由 `src/main.ts` 的 axios 攔截器把編號接在錯誤訊息後面（`src/utils/requestId.ts`）。

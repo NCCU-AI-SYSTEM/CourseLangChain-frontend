@@ -132,6 +132,7 @@ import { useHelpGuide } from "../composables/useHelpGuide";
 import { useConfirm } from "../composables/useConfirm";
 import { useAssistantAvailability } from "../composables/useAssistantAvailability";
 import { useFollowBottom } from "../composables/useFollowBottom";
+import { warmBrain } from "../composables/warmup";
 
 const scrollBox = ref<HTMLDivElement | null>(null);
 const inputEl = ref<HTMLInputElement | null>(null);
@@ -175,6 +176,8 @@ const { confirm } = useConfirm();
 const { state: assistantState, ensureChecked: ensureAssistantChecked } = useAssistantAvailability();
 onActivated(() => {
   void ensureAssistantChecked();
+  // 模型閒置會被卸載,第一題要多等十幾秒:進頁面就先請後端叫醒它(每個 session 一次)
+  void warmBrain(sessionId.value);
 });
 
 /**
