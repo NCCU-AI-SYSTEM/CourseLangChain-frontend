@@ -27,7 +27,12 @@
         class="chat-col"
         :class="mobileTab === 'chat' ? 'flex' : 'hidden md:flex'"
       >
-        <div ref="scrollBox" class="grow overflow-auto">
+        <div ref="scrollBox" class="grow overflow-auto"
+          @scroll="follow.onScroll"
+          @wheel.passive="follow.noteUserInput"
+          @touchmove.passive="follow.noteUserInput"
+          @pointerdown="follow.holdPointer"
+        >
           <div class="thread">
             <Chat
               v-for="(i, idx) in history"
@@ -39,7 +44,6 @@
               @retry="ask"
             />
             <Intro v-if="history.length == 0" @click="ask" />
-            <div v-else ref="scrollTarget" />
           </div>
         </div>
 
@@ -108,7 +112,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onActivated, ref } from "vue";
+import { nextTick, onActivated, ref, watch } from "vue";
 import Chat from "../components/Chat.vue";
 import NavBar from "../components/NavBar.vue";
 import { site } from "../site";
@@ -127,8 +131,8 @@ import { usePreference } from "../composables/usePreference";
 import { useHelpGuide } from "../composables/useHelpGuide";
 import { useConfirm } from "../composables/useConfirm";
 import { useAssistantAvailability } from "../composables/useAssistantAvailability";
+import { useFollowBottom } from "../composables/useFollowBottom";
 
-const scrollTarget = ref<HTMLDivElement | null>(null);
 const scrollBox = ref<HTMLDivElement | null>(null);
 const inputEl = ref<HTMLInputElement | null>(null);
 
@@ -138,30 +142,15 @@ const tabs = [
   { value: "schedule", label: "我的課表", icon: "mingcute:calendar-2-line", iconOn: "mingcute:calendar-2-fill", controls: "panel-schedule" },
 ] as const;
 
-/**
- * 自動捲動只在「使用者本來就在底部」時才作用。
- *
- * 先前是無條件每 100ms 捲一次,生成期間往上滑會立刻被拉回底部 ——
- * 一題要跑數十分鐘,等於整段時間都無法回頭看先前的對話與耗時。
- * 80px 的容忍值讓「幾乎在底部」也算數,不必剛好貼齊。
- */
-const isNearBottom = () => {
-  const el = scrollBox.value;
-  if (!el) return true;
-  return el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-};
-
-const startAutoScroll = () => {
-  clearInterval(timer.value);
-  // 300ms 就夠:最終答案現在是一次到位,不再逐 token 增長
-  timer.value = setInterval(() => {
-    if (isNearBottom()) scrollTarget.value?.scrollIntoView({ behavior: "smooth" });
-  }, 300);
-};
+// 回答進行中跟著往下捲;使用者往上滑就停,滑回底部才恢復(規則見 useFollowBottom)
+const follow = useFollowBottom(scrollBox);
+// 手機版切回對話分頁時,訊息區剛從 display: none 回來,捲動位置被歸零
+watch(mobileTab, (tab) => {
+  if (tab === "chat") void nextTick(follow.restore);
+});
 const chatting = ref(false);
 const input = ref("");
 const history = ref<string[]>([]);
-const timer = ref(0);
 
 // sessionId 會隨每則提問送到後端當 thread_id,多輪對話才接得起來。
 // 用 "schedule" namespace:AI 助手是另一個後端,兩邊各自一條 thread。
@@ -214,7 +203,7 @@ const startNewChat = async () => {
     if (!ok) return;
   }
   history.value = [];
-  clearInterval(timer.value);
+  follow.reset();
   chatting.value = false;
   logoutMoodle(sessionId.value); // 不等回應:畫面不該卡在這一步
   resetMoodleLocal(); // 立刻把「已連結」拿掉;不能等 logout 的 Promise,那時 id 已經換了
@@ -251,7 +240,7 @@ const ask = async (question: string) => {
   // 等待期間按了「新對話」:這個問題屬於上一段對話,不送
   if (sessionId.value !== session) return;
   history.value.push(q);
-  startAutoScroll();
+  follow.followNew();
 };
 
 const chat = () => {
@@ -270,7 +259,7 @@ const suggestQuestion = async (question: string) => {
 };
 
 const finishChat = (message: ChatMessage) => {
-  clearInterval(timer.value);
+  follow.stop();
   chatting.value = false;
   if (message.ended === "complete") {
     // 助理可能在這輪用 my_schedule_tool 改過課表(包括清空),以後端為準寫回瀏覽器
@@ -282,7 +271,7 @@ const finishChat = (message: ChatMessage) => {
 };
 
 const finishErrorChat = () => {
-  clearInterval(timer.value);
+  follow.stop();
   chatting.value = false;
 };
 </script>
