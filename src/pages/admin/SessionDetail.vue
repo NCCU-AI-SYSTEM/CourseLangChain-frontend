@@ -17,7 +17,7 @@
       </div>
       <div class="bubble question">{{ t.question }}</div>
 
-      <ul v-if="t.progress?.length" class="progress text-sm">
+      <ul v-if="t.progress?.length" class="turn-progress text-sm">
         <li v-for="(p, j) in t.progress" :key="j">{{ p }}</li>
       </ul>
 
@@ -138,7 +138,7 @@ onMounted(async () => {
   white-space: normal;
   background: var(--color-base-200, #f3f3f3);
 }
-.progress {
+.turn-progress {
   padding-left: 1.25rem;
   list-style: disc;
   opacity: 0.8;
